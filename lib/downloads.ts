@@ -1,10 +1,20 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as FileSystem from "expo-file-system/legacy";
+import { Platform } from "react-native";
 
 import type { MovieSubtitle } from "@shared/moviebox";
+import { notifyDownloadComplete } from "@/lib/notifications";
 
-const STORAGE_KEY = "cinemax.downloads.v1";
+const STORAGE_KEY = "cinemax.downloads.v2";
 const DOWNLOAD_DIR = `${FileSystem.documentDirectory ?? ""}Cinemax Downloads/`;
+const MEDIA_HEADERS = {
+  Accept: "*/*",
+  Referer: "https://123movienow.cc/",
+  Origin: "https://123movienow.cc",
+  "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36",
+};
+
+type DownloadStatus = "queued" | "downloading" | "paused" | "completed" | "failed";
 
 export type DownloadRecord = {
   id: string;
@@ -17,68 +27,251 @@ export type DownloadRecord = {
   episode: number;
   url: string;
   localUri?: string;
+  partUri?: string;
   subtitleUris?: string[];
+  resumeData?: string;
+  downloadedBytes?: number;
+  totalBytes?: number;
   includeExtras: boolean;
-  status: "queued" | "downloading" | "completed" | "failed";
+  status: DownloadStatus;
   percent: number;
   error?: string;
   createdAt: number;
+  updatedAt: number;
 };
+
+const activeTasks = new Map<string, FileSystem.DownloadResumable>();
+const activeRuns = new Map<string, Promise<DownloadRecord>>();
 
 function safeName(value: string): string {
   return value.replace(/[^A-Za-z0-9 _-]/g, "").trim().slice(0, 80) || "Cinemax Episode";
 }
-function episodeLabel(season: number, episode: number): string { return season > 0 ? ` S${String(season).padStart(2, "0")}E${String(episode).padStart(2, "0")}` : ""; }
-async function saveAll(records: DownloadRecord[]): Promise<void> { await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(records)); }
+
+function episodeLabel(season: number, episode: number): string {
+  return season > 0 ? ` S${String(season).padStart(2, "0")}E${String(episode).padStart(2, "0")}` : "";
+}
+
+function isAdaptiveUrl(url: string): boolean {
+  const clean = url.split("|", 1)[0].split("?", 1)[0].toLowerCase();
+  return clean.endsWith(".m3u8") || clean.endsWith(".mpd");
+}
+
+export function isDownloadableStream(stream: { url: string; format?: string }): boolean {
+  return !isAdaptiveUrl(stream.url) && !/^(hls|dash)$/i.test(stream.format ?? "");
+}
+
+function subtitleExtension(url: string): string {
+  const clean = url.split("?", 1)[0].toLowerCase();
+  return clean.endsWith(".vtt") ? ".vtt" : clean.endsWith(".ass") || clean.endsWith(".ssa") ? ".ass" : ".srt";
+}
+
+function now(): number {
+  return Date.now();
+}
+
+async function saveAll(records: DownloadRecord[]): Promise<void> {
+  await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(records));
+}
 
 export async function listDownloads(): Promise<DownloadRecord[]> {
-  try { const raw = await AsyncStorage.getItem(STORAGE_KEY); return raw ? JSON.parse(raw) as DownloadRecord[] : []; } catch { return []; }
+  try {
+    const raw = await AsyncStorage.getItem(STORAGE_KEY);
+    const records = raw ? (JSON.parse(raw) as DownloadRecord[]) : [];
+    let changed = false;
+    const normalized = records.map((record) => {
+      const next = { ...record, updatedAt: record.updatedAt ?? record.createdAt ?? now() };
+      // Movie Room restores interrupted queued/running work as paused when the process returns.
+      if (next.status === "downloading" && !activeTasks.has(next.id)) {
+        next.status = "paused";
+        changed = true;
+      }
+      return next;
+    });
+    if (changed) await saveAll(normalized);
+    return normalized;
+  } catch {
+    return [];
+  }
 }
-async function upsert(record: DownloadRecord): Promise<void> { const records = await listDownloads(); const index = records.findIndex((item) => item.id === record.id); if (index >= 0) records[index] = record; else records.unshift(record); await saveAll(records); }
+
+async function upsert(record: DownloadRecord): Promise<void> {
+  const records = await listDownloads();
+  const index = records.findIndex((item) => item.id === record.id);
+  if (index >= 0) records[index] = record;
+  else records.unshift(record);
+  await saveAll(records);
+}
+
+async function getRecord(id: string): Promise<DownloadRecord | undefined> {
+  return (await listDownloads()).find((item) => item.id === id);
+}
+
+async function deleteFile(uri?: string): Promise<void> {
+  if (uri) await FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => undefined);
+}
 
 export async function removeDownload(id: string): Promise<void> {
+  const task = activeTasks.get(id);
+  if (task) {
+    await task.cancelAsync().catch(() => undefined);
+    activeTasks.delete(id);
+  }
   const records = await listDownloads();
   const target = records.find((item) => item.id === id);
-  if (target?.localUri) await FileSystem.deleteAsync(target.localUri, { idempotent: true }).catch(() => undefined);
-  for (const uri of target?.subtitleUris ?? []) await FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => undefined);
+  await deleteFile(target?.localUri);
+  await deleteFile(target?.partUri);
+  for (const uri of target?.subtitleUris ?? []) await deleteFile(uri);
   await saveAll(records.filter((item) => item.id !== id));
+}
+
+export async function pauseDownload(id: string): Promise<DownloadRecord | undefined> {
+  const record = await getRecord(id);
+  if (!record || record.status !== "downloading") return record;
+  const task = activeTasks.get(id);
+  if (!task) {
+    const paused = { ...record, status: "paused" as const, updatedAt: now() };
+    await upsert(paused);
+    return paused;
+  }
+  try {
+    const saved = await task.pauseAsync();
+    const paused = { ...record, ...saved, status: "paused" as const, updatedAt: now() };
+    await upsert(paused);
+    return paused;
+  } finally {
+    activeTasks.delete(id);
+  }
+}
+
+export async function cancelDownload(id: string): Promise<void> {
+  await removeDownload(id);
+}
+
+async function runRecord(record: DownloadRecord, onProgress?: (percent: number) => void): Promise<DownloadRecord> {
+  if (!FileSystem.documentDirectory || !record.url) throw new Error("A local download path or playable stream is unavailable.");
+  if (isAdaptiveUrl(record.url)) throw new Error("This provider returned an adaptive stream. Choose an MP4 quality for offline download.");
+
+  await FileSystem.makeDirectoryAsync(DOWNLOAD_DIR, { intermediates: true });
+  const baseName = `${safeName(record.title)}${episodeLabel(record.season, record.episode)}-${safeName(record.quality)}`;
+  const finalUri = record.localUri ?? `${DOWNLOAD_DIR}${baseName.replace(/\s+/g, "_")}.mp4`;
+  const partUri = record.partUri ?? `${finalUri}.part`;
+  const next: DownloadRecord = { ...record, localUri: undefined, partUri, status: "downloading", error: undefined, updatedAt: now() };
+  await upsert(next);
+
+  const task = FileSystem.createDownloadResumable(
+    next.url,
+    partUri,
+    { headers: MEDIA_HEADERS },
+    (progress) => {
+      const expected = progress.totalBytesExpectedToWrite;
+      const percent = expected > 0 ? Math.min(100, Math.round((progress.totalBytesWritten / expected) * 100)) : next.percent;
+      const progressRecord = { ...next, percent, downloadedBytes: progress.totalBytesWritten, totalBytes: expected > 0 ? expected : next.totalBytes, updatedAt: now() };
+      onProgress?.(percent);
+      void upsert(progressRecord);
+    },
+    next.resumeData,
+  );
+  activeTasks.set(next.id, task);
+
+  try {
+    const result = await task.downloadAsync();
+    if (!result) {
+      const paused = { ...next, status: "paused" as const, resumeData: task.savable().resumeData, updatedAt: now() };
+      await upsert(paused);
+      return paused;
+    }
+
+    await deleteFile(finalUri);
+    await FileSystem.moveAsync({ from: result.uri || partUri, to: finalUri });
+    let subtitleUris = next.subtitleUris ?? [];
+    if (next.includeExtras && record.subtitleUris?.length) subtitleUris = record.subtitleUris;
+    const completed: DownloadRecord = { ...next, localUri: finalUri, partUri: undefined, resumeData: undefined, subtitleUris, status: "completed", percent: 100, downloadedBytes: next.totalBytes, updatedAt: now() };
+    await upsert(completed);
+    onProgress?.(100);
+    await notifyDownloadComplete(completed);
+    return completed;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Download failed";
+    const current = (await getRecord(next.id)) ?? next;
+    const failed: DownloadRecord = { ...current, status: "failed", error: message, updatedAt: now() };
+    await upsert(failed);
+    throw error;
+  } finally {
+    activeTasks.delete(next.id);
+  }
+}
+
+export async function resumeDownload(id: string, onProgress?: (percent: number) => void): Promise<DownloadRecord> {
+  const existingRun = activeRuns.get(id);
+  if (existingRun) return existingRun;
+  const record = await getRecord(id);
+  if (!record) throw new Error("Download not found.");
+  if (record.status === "completed") return record;
+  const run = runRecord(record, onProgress).finally(() => activeRuns.delete(id));
+  activeRuns.set(id, run);
+  return run;
+}
+
+export async function retryDownload(id: string, onProgress?: (percent: number) => void): Promise<DownloadRecord> {
+  const record = await getRecord(id);
+  if (!record) throw new Error("Download not found.");
+  // A failed request can often be resumed from its partial file; if the provider rejected the old URL,
+  // the detail screen's fresh playback resolver creates a new record with a current signed URL.
+  return resumeDownload(id, onProgress);
 }
 
 export async function startEpisodeDownload(input: { subjectId: string; detailPath: string; title: string; cover: string; quality: string; season: number; episode: number; url: string; subtitles: MovieSubtitle[]; includeExtras: boolean; onProgress?: (percent: number) => void }): Promise<DownloadRecord> {
   if (!FileSystem.documentDirectory || !input.url) throw new Error("A local download path or playable stream is unavailable.");
+  if (!isDownloadableStream({ url: input.url })) throw new Error("Choose an MP4 quality for offline download. HLS and DASH streams are playback-only.");
+
   const id = `${input.subjectId}-${input.season}-${input.episode}-${input.quality}`.replace(/[^A-Za-z0-9_-]/g, "_");
   const existing = (await listDownloads()).find((item) => item.id === id);
   if (existing?.status === "completed" || existing?.status === "downloading") return existing;
-  const baseName = `${safeName(input.title)}${episodeLabel(input.season, input.episode)}-${safeName(input.quality)}`;
-  const record: DownloadRecord = { id, subjectId: input.subjectId, detailPath: input.detailPath, title: input.title, cover: input.cover, quality: input.quality, season: input.season, episode: input.episode, url: input.url, includeExtras: input.includeExtras, status: "queued", percent: 0, createdAt: Date.now() };
+  if (existing) return resumeDownload(existing.id, input.onProgress);
+
+  const record: DownloadRecord = {
+    id,
+    subjectId: input.subjectId,
+    detailPath: input.detailPath,
+    title: input.title,
+    cover: input.cover,
+    quality: input.quality,
+    season: input.season,
+    episode: input.episode,
+    url: input.url,
+    includeExtras: input.includeExtras,
+    status: "queued",
+    percent: 0,
+    createdAt: now(),
+    updatedAt: now(),
+  };
   await upsert(record);
+
   try {
-    await FileSystem.makeDirectoryAsync(DOWNLOAD_DIR, { intermediates: true });
-    const targetUri = `${DOWNLOAD_DIR}${baseName.replace(/\s+/g, "_")}.mp4`;
-    record.status = "downloading";
-    await upsert(record);
-    const task = FileSystem.createDownloadResumable(input.url, targetUri, { headers: { Referer: "https://123movienow.cc/", "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36" } }, (progress) => { const percent = progress.totalBytesExpectedToWrite > 0 ? Math.round((progress.totalBytesWritten / progress.totalBytesExpectedToWrite) * 100) : 0; input.onProgress?.(percent); void upsert({ ...record, percent }); });
-    const result = await task.downloadAsync();
-    record.localUri = result?.uri ?? targetUri;
-    record.percent = 100;
+    const result = await resumeDownload(record.id, input.onProgress);
+    if (result.status !== "completed") return result;
+
     if (input.includeExtras && input.subtitles.length) {
       const subtitleUris: string[] = [];
-      for (const subtitle of input.subtitles.slice(0, 8)) {
+      const baseName = `${safeName(input.title)}${episodeLabel(input.season, input.episode)}-${safeName(input.quality)}`;
+      for (const [index, subtitle] of input.subtitles.slice(0, 8).entries()) {
         if (!subtitle.url) continue;
-        const subtitleName = `${baseName}.${safeName(subtitle.code || subtitle.language) || "sub"}.vtt`;
-        const subtitleResult = await FileSystem.downloadAsync(subtitle.url, `${DOWNLOAD_DIR}${subtitleName}`);
+        const ext = subtitleExtension(subtitle.url);
+        const name = `${baseName}.${safeName(subtitle.code || subtitle.language) || `sub${index}`}${ext}`;
+        const subtitleResult = await FileSystem.downloadAsync(subtitle.url, `${DOWNLOAD_DIR}${name}`, { headers: MEDIA_HEADERS });
         subtitleUris.push(subtitleResult.uri);
       }
-      record.subtitleUris = subtitleUris;
+      const withSubtitles = { ...result, subtitleUris, updatedAt: now() };
+      await upsert(withSubtitles);
+      return withSubtitles;
     }
-    record.status = "completed";
-    await upsert(record);
-    input.onProgress?.(100);
-    return record;
+    return result;
   } catch (error) {
-    record.status = "failed";
-    record.error = error instanceof Error ? error.message : "Download failed";
-    await upsert(record);
+    // Keep the persisted failed item so the Downloads screen can offer retry.
     throw error;
   }
+}
+
+export function isNativeDownloadSupported(): boolean {
+  return Platform.OS !== "web" && Boolean(FileSystem.documentDirectory);
 }

@@ -67,3 +67,19 @@ The Expo implementation now covers the functional provider and library features 
 ## Episode playback/download reliability fix — complete
 
 The episode flow now uses the original Android CDN headers (`Referer`, `Origin`, user-agent, and browser fetch headers), refreshes playback queries on player open, cache-busts provider playback requests, assigns stable stream IDs, and automatically falls back to the first returned quality when the download panel opens. The live smoke test returns one 480p stream and 12 subtitles for a real series episode; `pnpm check` and `pnpm lint` pass.
+
+## APK parity hardening — complete
+
+- [x] Persist resumable download state with pause, resume, retry, duplicate detection, partial-file cleanup, MP4-only offline filtering, subtitle sidecars, and completion metadata; expose the state transitions in Downloads.
+- [x] Add native Android notification-channel initialization, permission-aware notification settings, and completion notifications for finished downloads.
+- [x] Add player quality switching with a default near-720p selection, adaptive HLS/DASH content-type detection, offline-file playback, Android CDN headers, and provider stream metadata.
+- [x] Match Movie Room resume behavior by ignoring very short points, marking playback complete at the 95% threshold, saving on time updates and exit, and restoring the last valid episode position.
+- [x] Render selected provider SRT/WebVTT subtitles through the browser media proxy and a Cinemax caption overlay when the provider does not expose an embedded Expo Video track.
+- [x] Add Expo native configuration for notifications, foreground playback/data-sync permissions, picture-in-picture, and background media playback, then validate a clean Android prebuild.
+- [x] Add an EAS `preview` profile with Android `buildType: apk` for the installable Cinemax artifact; keep production configured for an Android App Bundle.
+
+Validation evidence: `pnpm check`, `pnpm lint`, `pnpm build`, Metro on port 8081, API health on port 3000, real MovieBox home/detail/playback responses, a real English SRT range response through `/api/media-proxy`, and a clean `expo prebuild --platform android --no-install --clean` all pass. The local Gradle assemble reached native project configuration but could not continue because this sandbox has no Android SDK (`ANDROID_HOME`/`ANDROID_SDK_ROOT` unset); EAS supplies the Android build environment. The MP4 CDN smoke probe returned upstream `426 Forbidden` for the signed URL even with the exact APK headers; the proxy and subtitle CDN are healthy, so the remaining media failure is upstream CDN access/signature policy rather than Expo source formatting.
+
+## Native foreground-service/export limitation — open
+
+- [ ] Add a process-independent Android foreground download service, system download action notifications, and public-folder media export through a custom Expo module or a bare/native development build. The current managed Expo project intentionally keeps resumable downloads and notifications in JavaScript/native Expo APIs; these three capabilities cannot be made reliable in the web preview alone.

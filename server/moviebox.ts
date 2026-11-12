@@ -426,7 +426,7 @@ export async function playback(subjectId: string, detailPath: string, season = 0
     const pageUrl = withQuery(host, `/spa/videoPlayPage/movies/${resolvedPath}`, { id: subjectId, detailSe: season || undefined, detailEp: episode || undefined, lang: "en" });
     for (const path of PLAYBACK_PATHS) {
       try {
-        const response = await request(withQuery(host, path, { subjectId, se: season, ep: episode, detailPath: resolvedPath }), { headers: { ...bffPlayHeaders(pageUrl, true), cookie: `uuid=${crypto.randomUUID()}` } });
+        const response = await request(withQuery(host, path, { subjectId, se: season, ep: episode, detailPath: resolvedPath, _: Date.now() }), { headers: { ...bffPlayHeaders(pageUrl, true), cookie: `uuid=${crypto.randomUUID()}` } });
         if (!response.ok) continue;
         const data = unwrap(await jsonResponse(response, "Playback"), "Playback");
         streams = parseStreams(data);
@@ -437,7 +437,7 @@ export async function playback(subjectId: string, detailPath: string, season = 0
   }
   if (!streams.length) {
     for (const path of ["/wefeed-h5-bff/web/subject/play", "/wefeed-h5-bff/web/subject/download"]) {
-      try { streams = parseStreams(await legacyGet(path, { subjectId, se: season, ep: episode }, `${API_BASE}/movies/${resolvedPath}`)); if (streams.length) break; } catch { /* Try fallback. */ }
+      try { streams = parseStreams(await legacyGet(path, { subjectId, se: season, ep: episode, _: Date.now() }, `${API_BASE}/movies/${resolvedPath}`)); if (streams.length) break; } catch { /* Try fallback. */ }
     }
   }
   if (!streams.length) throw new Error("No video is available for this title.");
