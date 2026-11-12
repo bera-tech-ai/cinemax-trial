@@ -5,6 +5,8 @@ import {
 import { systemRouter } from "./_core/systemRouter";
 import { publicProcedure, router } from "./_core/trpc";
 import * as moviebox from "./moviebox";
+import * as liveTv from "./live-tv";
+import * as sports from "./sports";
 import { z } from "zod";
 
 export const appRouter = router({
@@ -38,6 +40,15 @@ export const appRouter = router({
     playback: publicProcedure
       .input(z.object({ subjectId: z.string().min(1), detailPath: z.string().default(""), season: z.number().int().min(0).default(0), episode: z.number().int().min(0).default(0) }))
       .query(({ input }) => moviebox.playback(input.subjectId, input.detailPath, input.season, input.episode)),
+  }),
+  liveTv: router({
+    channels: publicProcedure.query(() => liveTv.liveTv()),
+  }),
+  sports: router({
+    home: publicProcedure.query(() => sports.sportsHome()),
+    events: publicProcedure.query(() => sports.sportsEvents()),
+    leagues: publicProcedure.query(() => sports.sportLeagues()),
+    channels: publicProcedure.input(z.object({ link: z.string().min(1) })).query(({ input }) => sports.eventChannels(input.link)),
   }),
 });
 

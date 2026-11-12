@@ -31,7 +31,14 @@
 
 - [x] Port the original Android MovieBox home/catalog flow into the Expo API server, including the legacy/BFF hosts, session-cookie bootstrap, short-lived BFF token acquisition and refresh, retry behavior, home-section parsing, title normalization, and image URL handling.
 - [x] Port real MovieBox search and detail calls, including detail-path resolution, metadata merging, genre/year/rating fields, series detection, season/episode parsing, and related-title extraction.
-- [x] Port real playback resolution, including the Android client's ordered playback hosts and paths, stream quality/format parsing, legacy fallback endpoints, and optional subtitle/caption loading.
+- [x] Port real MovieBox playback resolution, including the Android client's ordered playback hosts and paths, stream quality/format parsing, legacy fallback endpoints, and optional subtitle/caption loading.
 - [x] Connect Home, Movies, TV Shows, Search, Movie Details, and Player screens to the typed tRPC provider procedures instead of static placeholder catalog content.
 
-Validation evidence: `pnpm check` and `pnpm lint` pass; the live API returned 24 home sections and 384 titles, search returned 10 matches, detail returned a valid provider path, and a series playback request returned a 480p stream plus 12 subtitle tracks. Expo Metro is reachable on port 8081 and the API on port 3000.
+## Real Live TV and Sports provider integration — complete
+
+- [x] Port the original Android Live TV source list into a typed Expo API procedure, preserving the six Kenyan HLS streams and five Kenyan YouTube live sources.
+- [x] Port the GoalNivo/Aoneroom football service, including the GoalNivo token bootstrap, authenticated sports API headers, football aggregate data, highlights, replays, and event/match normalization.
+- [x] Port the encrypted sports event feed, including the original alphabet restoration and AES-128-CBC decoding rules, event parsing, relative-link resolution, and per-event channel parsing.
+- [x] Connect Live TV, Football & Sports, Sports Event, and the shared Player route to real HLS/YouTube/event-channel data.
+
+Validation evidence: `pnpm check` and `pnpm lint` pass; the Live TV procedure returned 11 original channels; the Sports procedure returned 6 matches, 67 stream events, 10 highlights, and 10 replays; the MovieBox API returned 24 home sections and 384 titles; search returned 10 matches; detail returned a valid provider path; and a series playback request returned a 480p stream plus 12 subtitle tracks. Expo Metro remains reachable on port 8081 and the API on port 3000.
