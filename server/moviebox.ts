@@ -86,13 +86,19 @@ function bffHeaders(): Record<string, string> {
 
 function bffPlayHeaders(referer: string, sameOrigin: boolean): Record<string, string> {
   return {
-    ...bffHeaders(),
+    accept: "application/json",
+    "accept-language": "en-GB,en-US;q=0.9,en;q=0.8",
     "cache-control": "no-cache",
     pragma: "no-cache",
+    "sec-ch-ua": '"Chromium";v="139", "Not;A=Brand";v="99"',
+    "sec-ch-ua-mobile": "?0",
+    "sec-ch-ua-platform": '"Linux"',
     "sec-fetch-site": sameOrigin ? "same-origin" : "cross-site",
     "sec-fetch-mode": "cors",
     "sec-fetch-dest": "empty",
+    "x-client-info": JSON.stringify({ timezone: "Africa/Nairobi" }),
     referer,
+    "user-agent": USER_AGENT,
   };
 }
 
@@ -311,7 +317,7 @@ function parseStream(value: Record<string, unknown>, fallbackFormat = ""): Movie
   const quality = text(value.resolutions) || text(value.resolution) || text(value.quality);
   const resolution = Number((quality.match(/\d{3,4}/) ?? ["0"])[0]);
   const format = text(value.format) || fallbackFormat.toUpperCase();
-  return { id: text(value.id), url, label: resolution > 0 ? `${resolution}p` : format || "Auto", format, resolution, size: Number(value.size ?? 0) };
+  return { id: text(value.id) || url, url, label: resolution > 0 ? `${resolution}p` : format || "Auto", format, resolution, size: Number(value.size ?? 0) };
 }
 
 function parseStreams(data: Record<string, unknown>): MovieStream[] {
@@ -420,7 +426,7 @@ export async function playback(subjectId: string, detailPath: string, season = 0
     const pageUrl = withQuery(host, `/spa/videoPlayPage/movies/${resolvedPath}`, { id: subjectId, detailSe: season || undefined, detailEp: episode || undefined, lang: "en" });
     for (const path of PLAYBACK_PATHS) {
       try {
-        const response = await request(withQuery(host, path, { subjectId, se: season, ep: episode, detailPath: resolvedPath }), { headers: { ...bffPlayHeaders(pageUrl, true), cookie: `uuid=${crypto.randomUUID()}` } });
+        const response = await request(withQuery(host, path, { subjectId, se: season, ep: episode, detailPath: resolvedPath, _: Date.now() }), { headers: { ...bffPlayHeaders(pageUrl, true), cookie: `uuid=${crypto.randomUUID()}` } });
         if (!response.ok) continue;
         const data = unwrap(await jsonResponse(response, "Playback"), "Playback");
         streams = parseStreams(data);
@@ -431,7 +437,7 @@ export async function playback(subjectId: string, detailPath: string, season = 0
   }
   if (!streams.length) {
     for (const path of ["/wefeed-h5-bff/web/subject/play", "/wefeed-h5-bff/web/subject/download"]) {
-      try { streams = parseStreams(await legacyGet(path, { subjectId, se: season, ep: episode }, `${API_BASE}/movies/${resolvedPath}`)); if (streams.length) break; } catch { /* Try fallback. */ }
+      try { streams = parseStreams(await legacyGet(path, { subjectId, se: season, ep: episode, _: Date.now() }, `${API_BASE}/movies/${resolvedPath}`)); if (streams.length) break; } catch { /* Try fallback. */ }
     }
   }
   if (!streams.length) throw new Error("No video is available for this title.");

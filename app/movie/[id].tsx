@@ -23,8 +23,8 @@ function DownloadPanel({ detail, season, episode, onClose }: { detail: MovieDeta
   const [includeExtras, setIncludeExtras] = useState(true);
   const [selectedQuality, setSelectedQuality] = useState<string | null>(null);
   const [status, setStatus] = useState("");
-  const playback = trpc.moviebox.playback.useQuery({ subjectId: detail.id, detailPath: detail.detailPath, season, episode }, { retry: 1 });
-  const selectedStream = playback.data?.streams.find((stream) => stream.id === selectedQuality) ?? null;
+  const playback = trpc.moviebox.playback.useQuery({ subjectId: detail.id, detailPath: detail.detailPath, season, episode }, { retry: 2, staleTime: 0, refetchOnMount: "always" });
+  const selectedStream = playback.data?.streams.find((stream) => stream.id === selectedQuality) ?? playback.data?.streams[0] ?? null;
   const episodeTitle = `${detail.title}${season > 0 ? ` S${String(season).padStart(2, "0")}E${String(episode).padStart(2, "0")}` : ""}`;
   const begin = async () => {
     if (!selectedStream) return;

@@ -63,3 +63,7 @@ Validation evidence: `pnpm check` and `pnpm lint` pass; a live series detail now
 - [x] Connect App Update to the original Movie Room GitHub release manifest.
 
 The Expo implementation now covers the functional provider and library features that can run inside the managed Expo app. Android-specific capabilities such as a process-independent foreground download service, system download notifications, and public-folder media export still require a native development build or custom Expo module; they cannot be reproduced reliably in the web/managed preview alone.
+
+## Episode playback/download reliability fix — complete
+
+The episode flow now uses the original Android CDN headers (`Referer`, `Origin`, user-agent, and browser fetch headers), refreshes playback queries on player open, cache-busts provider playback requests, assigns stable stream IDs, and automatically falls back to the first returned quality when the download panel opens. The live smoke test returns one 480p stream and 12 subtitles for a real series episode; `pnpm check` and `pnpm lint` pass.

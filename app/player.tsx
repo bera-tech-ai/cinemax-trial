@@ -13,12 +13,24 @@ export default function PlayerScreen() {
   const seasonNumber = Number(season ?? 0);
   const episodeNumber = Number(episode ?? 0);
   const directUrl = String(url ?? "");
-  const playback = trpc.moviebox.playback.useQuery({ subjectId: id, detailPath: String(detailPath ?? ""), season: seasonNumber, episode: episodeNumber }, { enabled: Boolean(id) && !directUrl, retry: 1 });
+  const playback = trpc.moviebox.playback.useQuery({ subjectId: id, detailPath: String(detailPath ?? ""), season: seasonNumber, episode: episodeNumber }, { enabled: Boolean(id) && !directUrl, retry: 1, staleTime: 0, refetchOnMount: "always" });
   const streamUrl = directUrl || playback.data?.streams[playback.data.streams.length - 1]?.url || null;
+  const playerSource = streamUrl
+    ? {
+        uri: streamUrl,
+        headers: streamUrl.startsWith("file:")
+          ? undefined
+          : {
+              Referer: "https://123movienow.cc/",
+              Origin: "https://123movienow.cc",
+              "User-Agent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 Chrome/140.0.0.0 Mobile Safari/537.36",
+            },
+      }
+    : { uri: "" };
   const [resume, setResume] = useState(0);
   const [subtitle, setSubtitle] = useState("");
   const subtitleList = useMemo(() => playback.data?.subtitles ?? [], [playback.data?.subtitles]);
-  const player = useVideoPlayer(streamUrl, (instance) => {
+  const player = useVideoPlayer(playerSource, (instance) => {
     instance.timeUpdateEventInterval = 5;
     if (streamUrl) instance.play();
   });
