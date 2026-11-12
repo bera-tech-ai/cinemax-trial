@@ -382,12 +382,13 @@ function detailFrom(subjectId: string, primary?: Record<string, unknown>, second
     const parsedEpisodes = Array.isArray(rawEpisodes) ? rawEpisodes.flatMap((item) => {
       if (!item || typeof item !== "object") return [];
       const ep = item as Record<string, unknown>;
-      return [{ number: Number(ep.ep ?? ep.episode ?? ep.number ?? 0), title: text(ep.title), image: imageUrl(ep, "image", "cover", "thumbnail"), overview: text(ep.overview) || text(ep.description), minutes: Number(ep.minutes ?? ep.duration ?? 0) }];
+      return [{ number: Number(ep.ep ?? ep.episode ?? ep.episodeNumber ?? ep.number ?? 0), title: text(ep.title) || text(ep.name) || text(ep.epName), image: imageUrl(ep, "still", "stills", "cover", "image", "thumbnail"), overview: text(ep.overview) || text(ep.description), minutes: Number(ep.minutes ?? ep.duration ?? ep.runtime ?? 0), rating: text(ep.imdbRatingValue) || text(ep.rating) || text(ep.voteAverage) }];
     }).filter((episode) => episode.number > 0) : [];
     const maxEpisode = Math.max(1, Number(record.maxEp ?? 0), ...parsedEpisodes.map((episode) => episode.number));
     seasons.push({ season, maxEpisode });
     if (parsedEpisodes.length) episodes[String(season)] = parsedEpisodes;
   });
+  if (base.isSeries && !seasons.length) seasons.push({ season: 1, maxEpisode: 1 });
   const related = values.flatMap((value) => collectTitles(value)).filter((title) => title.id !== subjectId).slice(0, 24);
   const genres = values.flatMap((value) => genreText(value.genre).split(/[|,]/).map((item) => item.trim()).filter(Boolean));
   return { ...base, detailPath: values.map((value) => text(value.detailPath)).find(Boolean) ?? "", duration: values.map((value) => text(value.duration)).find(Boolean) ?? "", contentRating: values.map((value) => text(value.contentRating)).find(Boolean) ?? "", country: values.map((value) => text(value.countryName)).find(Boolean) ?? "", trailerUrl: values.map((value) => text(((value.trailer as Record<string, unknown> | undefined)?.videoAddress as Record<string, unknown> | undefined)?.url)).find(Boolean) ?? "", genres: [...new Set(genres)], seasons, episodes, related };

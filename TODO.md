@@ -42,3 +42,13 @@
 - [x] Connect Live TV, Football & Sports, Sports Event, and the shared Player route to real HLS/YouTube/event-channel data.
 
 Validation evidence: `pnpm check` and `pnpm lint` pass; the Live TV procedure returned 11 original channels; the Sports procedure returned 6 matches, 67 stream events, 10 highlights, and 10 replays; the MovieBox API returned 24 home sections and 384 titles; search returned 10 matches; detail returned a valid provider path; and a series playback request returned a 480p stream plus 12 subtitle tracks. Expo Metro remains reachable on port 8081 and the API on port 3000.
+
+## Season, episode, and download flow — complete
+
+- [x] Add a season selector for series titles, preserving the original Android behavior of resetting to Episode 1 when the season changes.
+- [x] Add an episode browser with episode number, title, still image, overview, runtime, rating, Watch, Download, and Show More actions.
+- [x] Pass the selected season and episode into the real MovieBox playback resolver instead of always defaulting to Season 1 Episode 1.
+- [x] Add Movie Room-style download quality selection and download options for video-only or video plus available subtitles; audio dubs are included when the provider supplies an audio track.
+- [x] Add native Expo local downloads with progress, persistent metadata, duplicate detection, subtitle sidecars, completed/offline playback, and deletion from the Downloads screen.
+
+Validation evidence: `pnpm check` and `pnpm lint` pass; a live series detail now exposes a fallback Season 1 when the provider omits season metadata, and Season 1 Episode 1 returned one real stream plus 12 subtitle tracks.

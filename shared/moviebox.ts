@@ -30,7 +30,7 @@ export type MovieDetail = MovieTitle & {
   trailerUrl: string;
   genres: string[];
   seasons: { season: number; maxEpisode: number }[];
-  episodes: Record<string, { number: number; title: string; image: string; overview: string; minutes: number }[]>;
+  episodes: Record<string, { number: number; title: string; image: string; overview: string; minutes: number; rating: string }[]>;
   related: MovieTitle[];
 };
 

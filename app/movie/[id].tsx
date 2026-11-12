@@ -1,9 +1,44 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
+import { useState } from "react";
 import { ActivityIndicator, Image, Pressable, ScrollView, Text, View } from "react-native";
 
-import { AppHeader, CINEMAX, Icon, PosterRail, ScreenShell, SectionHeader } from "@/components/cinemax";
+import { AppHeader, CINEMAX, Icon, PosterRail, ScreenShell, SectionHeader, posterImages } from "@/components/cinemax";
+import { startEpisodeDownload } from "@/lib/downloads";
 import { titleToPoster } from "@/lib/moviebox";
+import type { MovieDetail } from "@shared/moviebox";
 import { trpc } from "@/lib/trpc";
+
+function qualityLabel(stream: { label: string; resolution: number; size: number }): string {
+  const resolution = stream.resolution ? `${stream.resolution}p` : "";
+  const size = stream.size > 0 ? `${(stream.size / 1024 / 1024 / 1024).toFixed(1)} GB` : "";
+  return [stream.label || resolution || "Stream", size].filter(Boolean).join(" · ");
+}
+function episodeFor(detail: MovieDetail, season: number, number: number) {
+  const episodes = detail.episodes[String(season)] ?? [];
+  return episodes.find((episode) => episode.number === number) ?? { number, title: `Episode ${number}`, image: detail.backdrop || detail.cover, overview: "", minutes: 0, rating: "" };
+}
+
+function DownloadPanel({ detail, season, episode, onClose }: { detail: MovieDetail; season: number; episode: number; onClose: () => void }) {
+  const [includeExtras, setIncludeExtras] = useState(true);
+  const [selectedQuality, setSelectedQuality] = useState<string | null>(null);
+  const [status, setStatus] = useState("");
+  const playback = trpc.moviebox.playback.useQuery({ subjectId: detail.id, detailPath: detail.detailPath, season, episode }, { retry: 1 });
+  const selectedStream = playback.data?.streams.find((stream) => stream.id === selectedQuality) ?? null;
+  const episodeTitle = `${detail.title}${season > 0 ? ` S${String(season).padStart(2, "0")}E${String(episode).padStart(2, "0")}` : ""}`;
+  const begin = async () => {
+    if (!selectedStream) return;
+    setStatus("Preparing download…");
+    try {
+      await startEpisodeDownload({ subjectId: detail.id, detailPath: detail.detailPath, title: episodeTitle, cover: detail.cover, quality: selectedStream.label, season, episode, url: selectedStream.url, subtitles: includeExtras ? playback.data?.subtitles ?? [] : [], includeExtras, onProgress: (percent) => setStatus(`Downloading ${percent}%`) });
+      setStatus(includeExtras && playback.data?.subtitles.length ? "Saved with subtitles" : "Download complete");
+    } catch (error) { setStatus(error instanceof Error ? error.message : "Download failed"); }
+  };
+  return <View style={{ marginTop: 16, padding: 16, borderRadius: 18, backgroundColor: CINEMAX.surfaceRaised, borderWidth: 1, borderColor: CINEMAX.border }}><View style={{ flexDirection: "row", alignItems: "center" }}><View style={{ flex: 1 }}><Text style={{ color: CINEMAX.white, fontSize: 16, fontWeight: "900" }}>Download {season > 0 ? `S${season}E${episode}` : "movie"}</Text><Text style={{ color: CINEMAX.muted, fontSize: 12, marginTop: 4 }}>Choose a quality, then choose what to save.</Text></View><Pressable onPress={onClose} hitSlop={10}><Icon name="close" size={22} color={CINEMAX.muted} /></Pressable></View>{playback.isLoading ? <ActivityIndicator color={CINEMAX.red} style={{ marginVertical: 20 }} /> : null}{playback.isError ? <Text style={{ color: "#FFB8BA", marginTop: 16 }}>No downloadable file is available for this episode.</Text> : null}{playback.data?.streams.map((stream) => <Pressable key={stream.id} onPress={() => setSelectedQuality(stream.id)} style={({ pressed }) => [{ marginTop: 10, padding: 12, borderRadius: 13, backgroundColor: selectedQuality === stream.id ? CINEMAX.red : CINEMAX.surface, flexDirection: "row", alignItems: "center" }, pressed && { opacity: 0.75 }]}><View style={{ flex: 1 }}><Text style={{ color: CINEMAX.white, fontWeight: "800" }}>{qualityLabel(stream)}</Text><Text style={{ color: selectedQuality === stream.id ? "#FFD7D8" : CINEMAX.muted, fontSize: 11, marginTop: 3 }}>{stream.format || "MP4"}</Text></View><Icon name={selectedQuality === stream.id ? "check-circle" : "radio-button-unchecked"} size={21} /></Pressable>)}{playback.data ? <><Text style={{ color: CINEMAX.white, fontWeight: "800", marginTop: 16 }}>Download options</Text><View style={{ flexDirection: "row", gap: 8, marginTop: 9 }}><Pressable onPress={() => setIncludeExtras(false)} style={{ flex: 1, padding: 11, borderRadius: 13, backgroundColor: !includeExtras ? CINEMAX.red : CINEMAX.surface }}><Text style={{ color: CINEMAX.white, fontSize: 12, textAlign: "center", fontWeight: "800" }}>Video only</Text></Pressable><Pressable onPress={() => setIncludeExtras(true)} style={{ flex: 1, padding: 11, borderRadius: 13, backgroundColor: includeExtras ? CINEMAX.red : CINEMAX.surface }}><Text style={{ color: CINEMAX.white, fontSize: 12, textAlign: "center", fontWeight: "800" }}>Video + subtitles</Text></Pressable></View><Text style={{ color: CINEMAX.muted, fontSize: 11, marginTop: 7 }}>Audio dubs are included when the provider supplies an audio track. Available subtitles: {playback.data.subtitles.length}.</Text><Pressable disabled={!selectedStream || Boolean(status && status.includes("Downloading"))} onPress={() => void begin()} style={({ pressed }) => [{ marginTop: 14, paddingVertical: 13, borderRadius: 22, alignItems: "center", backgroundColor: selectedStream ? CINEMAX.red : CINEMAX.border }, pressed && { opacity: 0.75 }]}><Text style={{ color: CINEMAX.white, fontWeight: "900" }}>{status || "Start download"}</Text></Pressable></> : null}</View>;
+}
+
+function EpisodeCard({ detail, season, episode, onWatch, onDownload }: { detail: MovieDetail; season: number; episode: ReturnType<typeof episodeFor>; onWatch: () => void; onDownload: () => void }) {
+  return <View style={{ marginTop: 12, padding: 10, borderRadius: 16, backgroundColor: CINEMAX.surface, flexDirection: "row", gap: 11 }}><Image source={{ uri: episode.image || detail.backdrop || detail.cover || posterImages[0] }} style={{ width: 112, height: 70, borderRadius: 11, backgroundColor: CINEMAX.surfaceRaised }} /><View style={{ flex: 1 }}><Text style={{ color: CINEMAX.red, fontSize: 11, fontWeight: "900" }}>EPISODE {episode.number}{episode.rating ? `  ·  ★ ${episode.rating}` : ""}</Text><Text style={{ color: CINEMAX.white, fontSize: 14, fontWeight: "800", marginTop: 3 }} numberOfLines={1}>{episode.title || `Episode ${episode.number}`}</Text><Text style={{ color: CINEMAX.muted, fontSize: 11, marginTop: 4 }} numberOfLines={2}>{[episode.minutes ? `${episode.minutes} min` : "", episode.overview].filter(Boolean).join(" · ") || "Ready to watch"}</Text><View style={{ flexDirection: "row", gap: 8, marginTop: 8 }}><Pressable onPress={onWatch} style={{ flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 15, backgroundColor: CINEMAX.red }}><Icon name="play-arrow" size={14} /><Text style={{ color: CINEMAX.white, fontSize: 11, fontWeight: "800" }}>Watch</Text></Pressable><Pressable onPress={onDownload} style={{ flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 15, backgroundColor: CINEMAX.surfaceRaised }}><Icon name="download" size={14} /><Text style={{ color: CINEMAX.white, fontSize: 11, fontWeight: "800" }}>Download</Text></Pressable></View></View></View>;
+}
 
 export default function MovieDetailsScreen() {
   const router = useRouter();
@@ -11,26 +46,13 @@ export default function MovieDetailsScreen() {
   const subjectId = String(id ?? "");
   const detailQuery = trpc.moviebox.detail.useQuery({ subjectId }, { enabled: Boolean(subjectId), staleTime: 5 * 60 * 1000 });
   const detail = detailQuery.data;
-  return (
-    <ScreenShell>
-      <AppHeader title="Details" showBack action="more-vert" />
-      {detailQuery.isLoading ? <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}><ActivityIndicator color={CINEMAX.red} /></View> : null}
-      {detailQuery.isError ? <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 24 }}><Text style={{ color: CINEMAX.white, fontSize: 19, fontWeight: "800", textAlign: "center" }}>This title could not be loaded.</Text><Text style={{ color: CINEMAX.muted, textAlign: "center", marginTop: 8 }}>The provider may have removed it or is temporarily unavailable.</Text></View> : null}
-      {detail ? <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 30 }}>
-        <Image source={{ uri: detail.backdrop || detail.cover }} style={{ width: "100%", height: 310, backgroundColor: CINEMAX.surface }} />
-        <View style={{ padding: 18 }}>
-          <Text style={{ color: CINEMAX.white, fontSize: 28, fontWeight: "900" }}>{detail.title}</Text>
-          <Text style={{ color: CINEMAX.muted, fontSize: 13, marginTop: 7 }}>{[detail.year, detail.genre, detail.rating ? `★ ${detail.rating}` : "", detail.duration].filter(Boolean).join(" · ")}</Text>
-          <Text style={{ color: CINEMAX.white, fontSize: 14, lineHeight: 22, marginTop: 16 }}>{detail.description || "No synopsis is available for this title."}</Text>
-          <View style={{ flexDirection: "row", gap: 10, marginTop: 18 }}>
-            <Pressable onPress={() => router.push({ pathname: "/player", params: { subjectId: detail.id, detailPath: detail.detailPath, title: detail.title, season: String(detail.seasons[0]?.season ?? (detail.isSeries ? 1 : 0)), episode: String(detail.isSeries ? 1 : 0) } })} style={({ pressed }) => [{ flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingVertical: 13, borderRadius: 22, backgroundColor: CINEMAX.red }, pressed && { opacity: 0.72 }]}><Icon name="play-arrow" size={19} /><Text style={{ color: CINEMAX.white, fontWeight: "800" }}>Watch now</Text></Pressable>
-            <Pressable style={({ pressed }) => [{ width: 48, alignItems: "center", justifyContent: "center", borderRadius: 22, backgroundColor: CINEMAX.surfaceRaised }, pressed && { opacity: 0.72 }]}><Icon name="add" size={22} /></Pressable>
-            <Pressable style={({ pressed }) => [{ width: 48, alignItems: "center", justifyContent: "center", borderRadius: 22, backgroundColor: CINEMAX.surfaceRaised }, pressed && { opacity: 0.72 }]}><Icon name="download" size={20} /></Pressable>
-          </View>
-        </View>
-        {detail.seasons.length ? <View style={{ paddingHorizontal: 18 }}><Text style={{ color: CINEMAX.white, fontSize: 17, fontWeight: "800" }}>Episodes</Text><Text style={{ color: CINEMAX.muted, fontSize: 12, marginTop: 5 }}>{detail.seasons.map((season) => `Season ${season.season} · ${season.maxEpisode} episodes`).join("  ·  ")}</Text></View> : null}
-        {detail.related.length ? <><SectionHeader title="You may also like" action="" /><PosterRail items={detail.related.map(titleToPoster)} onPress={(item) => item.id && router.push({ pathname: "/movie/[id]", params: { id: item.id } })} /></> : null}
-      </ScrollView> : null}
-    </ScreenShell>
-  );
+  const [seasonIndex, setSeasonIndex] = useState(0);
+  const [episodeNumber, setEpisodeNumber] = useState(1);
+  const [episodeLimit, setEpisodeLimit] = useState(30);
+  const [downloadEpisode, setDownloadEpisode] = useState<{ season: number; episode: number } | null>(null);
+  const season = detail?.seasons[seasonIndex]?.season ?? 0;
+  const maxEpisode = detail?.seasons[seasonIndex]?.maxEpisode ?? (detail?.isSeries ? 1 : 0);
+  const episodes = detail ? Array.from({ length: maxEpisode }, (_, index) => episodeFor(detail, season, index + 1)).slice(0, episodeLimit) : [];
+  const play = (episode: number) => router.push({ pathname: "/player", params: { subjectId: detail?.id, detailPath: detail?.detailPath, title: detail?.title, season: String(season), episode: String(episode) } });
+  return <ScreenShell><AppHeader title="Details" showBack action="more-vert" />{detailQuery.isLoading ? <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}><ActivityIndicator color={CINEMAX.red} /></View> : null}{detailQuery.isError ? <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 24 }}><Text style={{ color: CINEMAX.white, fontSize: 19, fontWeight: "800", textAlign: "center" }}>This title could not be loaded.</Text><Text style={{ color: CINEMAX.muted, textAlign: "center", marginTop: 8 }}>The provider may have removed it or is temporarily unavailable.</Text></View> : null}{detail ? <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 30 }}><Image source={{ uri: detail.backdrop || detail.cover }} style={{ width: "100%", height: 310, backgroundColor: CINEMAX.surface }} /><View style={{ padding: 18 }}><Text style={{ color: CINEMAX.white, fontSize: 28, fontWeight: "900" }}>{detail.title}</Text><Text style={{ color: CINEMAX.muted, fontSize: 13, marginTop: 7 }}>{[detail.year, detail.genre, detail.rating ? `★ ${detail.rating}` : "", detail.duration].filter(Boolean).join(" · ")}</Text><Text style={{ color: CINEMAX.white, fontSize: 14, lineHeight: 22, marginTop: 16 }}>{detail.description || "No synopsis is available for this title."}</Text><View style={{ flexDirection: "row", gap: 10, marginTop: 18 }}><Pressable onPress={() => play(detail.isSeries ? episodeNumber : 0)} style={({ pressed }) => [{ flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingVertical: 13, borderRadius: 22, backgroundColor: CINEMAX.red }, pressed && { opacity: 0.72 }]}><Icon name="play-arrow" size={19} /><Text style={{ color: CINEMAX.white, fontWeight: "800" }}>Watch now</Text></Pressable><Pressable onPress={() => setDownloadEpisode({ season, episode: detail.isSeries ? episodeNumber : 0 })} style={({ pressed }) => [{ width: 48, alignItems: "center", justifyContent: "center", borderRadius: 22, backgroundColor: CINEMAX.surfaceRaised }, pressed && { opacity: 0.72 }]}><Icon name="download" size={20} /></Pressable></View>{detail.seasons.length ? <View style={{ marginTop: 24 }}><SectionHeader title="Episodes" action={`${maxEpisode} available`} /><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: 18 }}>{detail.seasons.map((item, index) => <Pressable key={item.season} onPress={() => { setSeasonIndex(index); setEpisodeNumber(1); setEpisodeLimit(30); setDownloadEpisode(null); }} style={{ paddingHorizontal: 15, paddingVertical: 10, borderRadius: 18, backgroundColor: seasonIndex === index ? CINEMAX.red : CINEMAX.surface }}><Text style={{ color: CINEMAX.white, fontWeight: "800", fontSize: 12 }}>Season {item.season}</Text><Text style={{ color: seasonIndex === index ? "#FFD7D8" : CINEMAX.muted, fontSize: 10, marginTop: 3 }}>{item.maxEpisode} episodes</Text></Pressable>)}</ScrollView><View style={{ paddingHorizontal: 18, marginTop: 4 }}>{episodes.map((episode) => <EpisodeCard key={`${season}-${episode.number}`} detail={detail} season={season} episode={episode} onWatch={() => { setEpisodeNumber(episode.number); play(episode.number); }} onDownload={() => { setEpisodeNumber(episode.number); setDownloadEpisode({ season, episode: episode.number }); }} />)}{maxEpisode > episodeLimit ? <Pressable onPress={() => setEpisodeLimit((value) => value + 30)} style={{ marginTop: 12, paddingVertical: 13, borderRadius: 15, backgroundColor: CINEMAX.surfaceRaised, alignItems: "center" }}><Text style={{ color: CINEMAX.white, fontWeight: "800" }}>Show more episodes ({maxEpisode - episodeLimit} more)</Text></Pressable> : null}{downloadEpisode ? <DownloadPanel detail={detail} season={downloadEpisode.season} episode={downloadEpisode.episode} onClose={() => setDownloadEpisode(null)} /> : null}</View></View> : null}</View>{detail.related.length ? <><SectionHeader title="You may also like" action="" /><PosterRail items={detail.related.map(titleToPoster)} onPress={(item) => item.id && router.push({ pathname: "/movie/[id]", params: { id: item.id } })} /></> : null}</ScrollView> : null}</ScreenShell>;
 }
