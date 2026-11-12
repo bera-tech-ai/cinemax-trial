@@ -14,7 +14,13 @@ export default function PlayerScreen() {
   const episodeNumber = Number(episode ?? 0);
   const directUrl = String(url ?? "");
   const playback = trpc.moviebox.playback.useQuery({ subjectId: id, detailPath: String(detailPath ?? ""), season: seasonNumber, episode: episodeNumber }, { enabled: Boolean(id) && !directUrl, retry: 1, staleTime: 0, refetchOnMount: "always" });
-  const streamUrl = directUrl || playback.data?.streams[playback.data.streams.length - 1]?.url || null;
+  const defaultStream = playback.data?.streams.reduce((best, stream) => {
+    if (!best) return stream;
+    const bestDistance = best.resolution > 0 ? Math.abs(best.resolution - 720) : 10000;
+    const streamDistance = stream.resolution > 0 ? Math.abs(stream.resolution - 720) : 10000;
+    return streamDistance < bestDistance ? stream : best;
+  }, playback.data?.streams[0] ?? null);
+  const streamUrl = directUrl || defaultStream?.url || null;
   const playerSource = streamUrl
     ? {
         uri: streamUrl,
@@ -23,7 +29,7 @@ export default function PlayerScreen() {
           : {
               Referer: "https://123movienow.cc/",
               Origin: "https://123movienow.cc",
-              "User-Agent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 Chrome/140.0.0.0 Mobile Safari/537.36",
+              "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36",
             },
       }
     : { uri: "" };

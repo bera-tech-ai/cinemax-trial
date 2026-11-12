@@ -57,7 +57,7 @@ export async function startEpisodeDownload(input: { subjectId: string; detailPat
     const targetUri = `${DOWNLOAD_DIR}${baseName.replace(/\s+/g, "_")}.mp4`;
     record.status = "downloading";
     await upsert(record);
-    const task = FileSystem.createDownloadResumable(input.url, targetUri, { headers: { Referer: "https://123movienow.cc/", Origin: "https://123movienow.cc", "User-Agent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 Chrome/140.0.0.0 Mobile Safari/537.36" } }, (progress) => { const percent = progress.totalBytesExpectedToWrite > 0 ? Math.round((progress.totalBytesWritten / progress.totalBytesExpectedToWrite) * 100) : 0; input.onProgress?.(percent); void upsert({ ...record, percent }); });
+    const task = FileSystem.createDownloadResumable(input.url, targetUri, { headers: { Referer: "https://123movienow.cc/", "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36" } }, (progress) => { const percent = progress.totalBytesExpectedToWrite > 0 ? Math.round((progress.totalBytesWritten / progress.totalBytesExpectedToWrite) * 100) : 0; input.onProgress?.(percent); void upsert({ ...record, percent }); });
     const result = await task.downloadAsync();
     record.localUri = result?.uri ?? targetUri;
     record.percent = 100;
