@@ -35,6 +35,7 @@ export const posterImages = [
 ];
 
 export type IconName = React.ComponentProps<typeof MaterialIcons>["name"];
+export type PosterItem = { id?: string; title: string; meta?: string; image: string };
 
 export function Icon({ name, size = 22, color = CINEMAX.white }: { name: IconName; size?: number; color?: string }) {
   return <MaterialIcons name={name} size={size} color={color} />;
@@ -124,11 +125,11 @@ export function PosterCard({ title, meta, image, width = 116, onPress }: { title
   );
 }
 
-export function PosterRail({ items, onPress }: { items: { title: string; meta?: string; image: string }[]; onPress?: () => void }) {
+export function PosterRail({ items, onPress }: { items: PosterItem[]; onPress?: (item: PosterItem, index: number) => void }) {
   return (
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rail}>
       {items.map((item, index) => (
-        <PosterCard key={`${item.title}-${index}`} {...item} onPress={onPress} />
+        <PosterCard key={`${item.title}-${index}`} title={item.title} meta={item.meta} image={item.image} onPress={() => onPress?.(item, index)} />
       ))}
     </ScrollView>
   );

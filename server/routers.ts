@@ -4,6 +4,8 @@ import {
 } from "./_core/cookies";
 import { systemRouter } from "./_core/systemRouter";
 import { publicProcedure, router } from "./_core/trpc";
+import * as moviebox from "./moviebox";
+import { z } from "zod";
 
 export const appRouter = router({
   // if you need to use socket.io, read and register route in server/_core/index.ts, all api should start with '/api/' so that the gateway can route correctly
@@ -22,12 +24,21 @@ export const appRouter = router({
     }),
   }),
 
-  // TODO: add feature routers here, e.g.
-  // todo: router({
-  //   list: protectedProcedure.query(({ ctx }) =>
-  //     db.getUserTodos(ctx.user.id)
-  //   ),
-  // }),
+  moviebox: router({
+    home: publicProcedure.query(() => moviebox.home()),
+    trending: publicProcedure
+      .input(z.object({ page: z.number().int().min(1).default(1), perPage: z.number().int().min(1).max(50).default(30) }).optional())
+      .query(({ input }) => moviebox.trending(input?.page ?? 1, input?.perPage ?? 30)),
+    search: publicProcedure
+      .input(z.object({ keyword: z.string().min(1), page: z.number().int().min(1).default(1), perPage: z.number().int().min(1).max(50).default(30) }))
+      .query(({ input }) => moviebox.search(input.keyword, input.page, input.perPage)),
+    detail: publicProcedure
+      .input(z.object({ subjectId: z.string().min(1) }))
+      .query(({ input }) => moviebox.detail(input.subjectId)),
+    playback: publicProcedure
+      .input(z.object({ subjectId: z.string().min(1), detailPath: z.string().default(""), season: z.number().int().min(0).default(0), episode: z.number().int().min(0).default(0) }))
+      .query(({ input }) => moviebox.playback(input.subjectId, input.detailPath, input.season, input.episode)),
+  }),
 });
 
 export type AppRouter = typeof appRouter;
