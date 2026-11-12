@@ -1,0 +1,6 @@
+import { ScrollView, Text, View } from "react-native";
+import { AppHeader, CINEMAX, Chip, ScreenShell } from "@/components/cinemax";
+
+export default function AppearanceScreen() {
+  return <ScreenShell><AppHeader title="Appearance Mode" showBack action="more-vert" /><ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 30 }}><Text style={{ color: CINEMAX.white, fontSize: 23, fontWeight: "900" }}>Make Cinemax yours.</Text><Text style={{ color: CINEMAX.muted, fontSize: 13, lineHeight: 19, marginTop: 7 }}>Choose how the app looks across your devices.</Text><View style={{ flexDirection: "row", gap: 10, marginTop: 22 }}><View style={{ flex: 1, borderRadius: 18, padding: 16, backgroundColor: CINEMAX.red }}><Text style={{ color: CINEMAX.white, fontWeight: "900" }}>Dark</Text><Text style={{ color: "#FFD7D8", fontSize: 11, marginTop: 5 }}>Cinematic black</Text></View><View style={{ flex: 1, borderRadius: 18, padding: 16, backgroundColor: CINEMAX.surface }}><Text style={{ color: CINEMAX.white, fontWeight: "900" }}>System</Text><Text style={{ color: CINEMAX.muted, fontSize: 11, marginTop: 5 }}>Follow device</Text></View></View><View style={{ flexDirection: "row", gap: 8, marginTop: 22 }}><Chip label="Dark mode" active /><Chip label="System default" /></View></ScrollView></ScreenShell>;
+}

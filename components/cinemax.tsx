@@ -1,0 +1,231 @@
+import MaterialIcons from "@expo/vector-icons/MaterialIcons";
+import { Href, useRouter } from "expo-router";
+import { PropsWithChildren } from "react";
+import {
+  Image,
+  ImageBackground,
+  ImageSourcePropType,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+
+export const CINEMAX = {
+  bg: "#050505",
+  surface: "#151515",
+  surfaceRaised: "#1B1B1B",
+  border: "#2A2A2A",
+  red: "#FF151B",
+  redSoft: "#33151515",
+  white: "#FFFFFF",
+  muted: "#A7A7A7",
+  green: "#27D962",
+};
+
+export const posterImages = [
+  "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?auto=format&fit=crop&w=700&q=85",
+  "https://images.unsplash.com/photo-1485846234645-a62644f84728?auto=format&fit=crop&w=700&q=85",
+  "https://images.unsplash.com/photo-1536440136628-849c177e76a1?auto=format&fit=crop&w=700&q=85",
+  "https://images.unsplash.com/photo-1517604931442-7e0c8ed2963c?auto=format&fit=crop&w=700&q=85",
+  "https://images.unsplash.com/photo-1500534623283-312aade485b7?auto=format&fit=crop&w=700&q=85",
+  "https://images.unsplash.com/photo-1543536448-d209d2d13a1c?auto=format&fit=crop&w=700&q=85",
+];
+
+export type IconName = React.ComponentProps<typeof MaterialIcons>["name"];
+
+export function Icon({ name, size = 22, color = CINEMAX.white }: { name: IconName; size?: number; color?: string }) {
+  return <MaterialIcons name={name} size={size} color={color} />;
+}
+
+export function Wordmark({ compact = false }: { compact?: boolean }) {
+  return (
+    <View style={styles.wordmarkRow}>
+      <View style={styles.wordmarkPlay}>
+        <Icon name="play-arrow" size={compact ? 12 : 15} color={CINEMAX.white} />
+      </View>
+      <Text style={[styles.wordmark, compact && styles.wordmarkCompact]}>CINEMAX</Text>
+    </View>
+  );
+}
+
+export function ScreenShell({ children, edges = ["top"] }: PropsWithChildren<{ edges?: ("top" | "right" | "bottom" | "left")[] }>) {
+  return (
+    <View style={styles.screen}>
+      <SafeAreaView edges={edges} style={styles.safeArea}>
+        {children}
+      </SafeAreaView>
+    </View>
+  );
+}
+
+export function AppHeader({ title, showBack = false, action }: { title?: string; showBack?: boolean; action?: IconName }) {
+  const router = useRouter();
+  return (
+    <View style={styles.header}>
+      {showBack ? (
+        <Pressable onPress={() => router.back()} hitSlop={12} style={styles.iconButton}>
+          <Icon name="arrow-back" size={24} />
+        </Pressable>
+      ) : (
+        <Pressable onPress={() => router.push("/more" as Href)} hitSlop={12} style={styles.iconButton}>
+          <Icon name="menu" size={24} />
+        </Pressable>
+      )}
+      {title ? <Text style={styles.headerTitle}>{title}</Text> : <Wordmark />}
+      <View style={styles.headerSpacer} />
+      {action ? (
+        <Pressable style={styles.iconButton} hitSlop={12}>
+          <Icon name={action} size={22} />
+        </Pressable>
+      ) : (
+        <Pressable onPress={() => router.push("/search" as Href)} style={styles.iconButton} hitSlop={12}>
+          <Icon name="search" size={22} />
+        </Pressable>
+      )}
+    </View>
+  );
+}
+
+export function SectionHeader({ title, action = "See all", onPress }: { title: string; action?: string; onPress?: () => void }) {
+  return (
+    <View style={styles.sectionHeader}>
+      <Text style={styles.sectionTitle}>{title}</Text>
+      {onPress ? (
+        <Pressable onPress={onPress} hitSlop={10}>
+          <Text style={styles.sectionAction}>{action} ›</Text>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
+export function Chip({ label, active = false, onPress }: { label: string; active?: boolean; onPress?: () => void }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      style={({ pressed }) => [styles.chip, active && styles.chipActive, pressed && styles.pressed]}
+    >
+      <Text style={[styles.chipText, active && styles.chipTextActive]}>{label}</Text>
+    </Pressable>
+  );
+}
+
+export function PosterCard({ title, meta, image, width = 116, onPress }: { title: string; meta?: string; image: ImageSourcePropType | string; width?: number; onPress?: () => void }) {
+  const source = typeof image === "string" ? { uri: image } : image;
+  return (
+    <Pressable onPress={onPress} style={({ pressed }) => [styles.posterCard, { width }, pressed && styles.pressed]}>
+      <Image source={source} style={[styles.posterImage, { width, height: width * 1.42 }]} />
+      <Text style={styles.posterTitle} numberOfLines={2}>{title}</Text>
+      {meta ? <Text style={styles.posterMeta} numberOfLines={1}>{meta}</Text> : null}
+    </Pressable>
+  );
+}
+
+export function PosterRail({ items, onPress }: { items: { title: string; meta?: string; image: string }[]; onPress?: () => void }) {
+  return (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rail}>
+      {items.map((item, index) => (
+        <PosterCard key={`${item.title}-${index}`} {...item} onPress={onPress} />
+      ))}
+    </ScrollView>
+  );
+}
+
+export function Hero({ title, subtitle, image, cta = "Watch now", onPress }: { title: string; subtitle: string; image: string; cta?: string; onPress?: () => void }) {
+  return (
+    <ImageBackground source={{ uri: image }} style={styles.hero} imageStyle={styles.heroImage}>
+      <View style={styles.heroShade} />
+      <View style={styles.heroContent}>
+        <Text style={styles.heroKicker}>FEATURED TONIGHT</Text>
+        <Text style={styles.heroTitle}>{title}</Text>
+        <Text style={styles.heroSubtitle}>{subtitle}</Text>
+        <Pressable onPress={onPress} style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}>
+          <Icon name="play-arrow" size={18} color={CINEMAX.white} />
+          <Text style={styles.primaryButtonText}>{cta}</Text>
+        </Pressable>
+      </View>
+    </ImageBackground>
+  );
+}
+
+export function CategoryTile({ label, icon, color = CINEMAX.red, onPress }: { label: string; icon: IconName; color?: string; onPress?: () => void }) {
+  return (
+    <Pressable onPress={onPress} style={({ pressed }) => [styles.categoryTile, pressed && styles.pressed]}>
+      <View style={[styles.categoryIcon, { backgroundColor: color }]}><Icon name={icon} size={20} color={CINEMAX.white} /></View>
+      <Text style={styles.categoryLabel}>{label}</Text>
+    </Pressable>
+  );
+}
+
+export function ListRow({ title, subtitle, icon, onPress, danger = false }: { title: string; subtitle?: string; icon: IconName; onPress?: () => void; danger?: boolean }) {
+  return (
+    <Pressable onPress={onPress} style={({ pressed }) => [styles.listRow, pressed && styles.pressed]}>
+      <View style={[styles.listIcon, danger && { backgroundColor: "#3A1113" }]}><Icon name={icon} size={21} color={danger ? CINEMAX.red : CINEMAX.white} /></View>
+      <View style={styles.listCopy}>
+        <Text style={styles.listTitle}>{title}</Text>
+        {subtitle ? <Text style={styles.listSubtitle}>{subtitle}</Text> : null}
+      </View>
+      <Icon name="chevron-right" size={22} color={CINEMAX.muted} />
+    </Pressable>
+  );
+}
+
+export function EmptyState({ title, detail, icon = "movie" }: { title: string; detail: string; icon?: IconName }) {
+  return (
+    <View style={styles.emptyState}>
+      <View style={styles.emptyIcon}><Icon name={icon} size={32} color={CINEMAX.red} /></View>
+      <Text style={styles.emptyTitle}>{title}</Text>
+      <Text style={styles.emptyDetail}>{detail}</Text>
+    </View>
+  );
+}
+
+export const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: CINEMAX.bg },
+  safeArea: { flex: 1 },
+  header: { minHeight: 58, paddingHorizontal: 16, flexDirection: "row", alignItems: "center", gap: 8 },
+  headerTitle: { color: CINEMAX.white, fontSize: 20, fontWeight: "800" },
+  headerSpacer: { flex: 1 },
+  iconButton: { width: 36, height: 36, alignItems: "center", justifyContent: "center" },
+  wordmarkRow: { flexDirection: "row", alignItems: "center", gap: 7 },
+  wordmarkPlay: { width: 22, height: 22, borderRadius: 7, backgroundColor: CINEMAX.red, alignItems: "center", justifyContent: "center" },
+  wordmark: { color: CINEMAX.white, fontSize: 20, fontStyle: "italic", fontWeight: "900", letterSpacing: 1.5 },
+  wordmarkCompact: { fontSize: 16 },
+  hero: { height: 360, marginHorizontal: 12, overflow: "hidden", borderRadius: 24, justifyContent: "flex-end" },
+  heroImage: { borderRadius: 24 },
+  heroShade: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, backgroundColor: "rgba(0,0,0,0.30)" },
+  heroContent: { padding: 20, paddingTop: 90, backgroundColor: "rgba(0,0,0,0.68)" },
+  heroKicker: { color: CINEMAX.red, fontSize: 10, fontWeight: "800", letterSpacing: 1.4, marginBottom: 6 },
+  heroTitle: { color: CINEMAX.white, fontSize: 32, fontWeight: "900", letterSpacing: -0.8 },
+  heroSubtitle: { color: "#D0D0D0", fontSize: 13, marginTop: 5, marginBottom: 16 },
+  primaryButton: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: CINEMAX.red, paddingHorizontal: 18, paddingVertical: 11, borderRadius: 22 },
+  primaryButtonText: { color: CINEMAX.white, fontWeight: "800", fontSize: 13 },
+  sectionHeader: { paddingHorizontal: 16, paddingTop: 24, paddingBottom: 11, flexDirection: "row", alignItems: "center" },
+  sectionTitle: { color: CINEMAX.white, fontSize: 18, fontWeight: "800", flex: 1 },
+  sectionAction: { color: CINEMAX.white, fontSize: 12, fontWeight: "700" },
+  rail: { paddingHorizontal: 16, gap: 12 },
+  posterCard: { gap: 6 },
+  posterImage: { borderRadius: 14, backgroundColor: CINEMAX.surface },
+  posterTitle: { color: CINEMAX.white, fontSize: 13, lineHeight: 17, fontWeight: "700" },
+  posterMeta: { color: CINEMAX.muted, fontSize: 11 },
+  chip: { paddingHorizontal: 15, paddingVertical: 9, borderRadius: 17, backgroundColor: CINEMAX.surfaceRaised },
+  chipActive: { backgroundColor: CINEMAX.red },
+  chipText: { color: CINEMAX.muted, fontSize: 12, fontWeight: "700" },
+  chipTextActive: { color: CINEMAX.white },
+  categoryTile: { flex: 1, minWidth: 76, alignItems: "center", gap: 8 },
+  categoryIcon: { width: 50, height: 50, borderRadius: 16, alignItems: "center", justifyContent: "center" },
+  categoryLabel: { color: CINEMAX.white, fontSize: 11, fontWeight: "700", textAlign: "center" },
+  listRow: { marginHorizontal: 16, marginBottom: 10, padding: 13, backgroundColor: CINEMAX.surface, borderRadius: 16, flexDirection: "row", alignItems: "center", gap: 12 },
+  listIcon: { width: 42, height: 42, borderRadius: 13, backgroundColor: CINEMAX.red, alignItems: "center", justifyContent: "center" },
+  listCopy: { flex: 1 },
+  listTitle: { color: CINEMAX.white, fontSize: 14, fontWeight: "800" },
+  listSubtitle: { color: CINEMAX.muted, fontSize: 11, marginTop: 3 },
+  emptyState: { flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 40 },
+  emptyIcon: { width: 72, height: 72, borderRadius: 24, backgroundColor: "#2A0A0C", alignItems: "center", justifyContent: "center", marginBottom: 18 },
+  emptyTitle: { color: CINEMAX.white, fontSize: 20, fontWeight: "800", textAlign: "center" },
+  emptyDetail: { color: CINEMAX.muted, fontSize: 13, lineHeight: 20, textAlign: "center", marginTop: 8 },
+  pressed: { opacity: 0.72 },
+});

@@ -1,0 +1,7 @@
+import { ScrollView, Text, View } from "react-native";
+import { AppHeader, CINEMAX, Icon, ScreenShell } from "@/components/cinemax";
+
+export default function NotificationsScreen() {
+  const rows = ["App Notifications", "New Releases", "News Updates"];
+  return <ScreenShell><AppHeader title="Notifications" showBack action="settings" /><ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 30 }}><Text style={{ color: CINEMAX.muted, fontSize: 11, fontWeight: "800", letterSpacing: 1.2, marginBottom: 10 }}>ALERTS</Text>{rows.map((row) => <View key={row} style={{ padding: 16, borderRadius: 16, backgroundColor: CINEMAX.surface, flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 10 }}><View style={{ width: 40, height: 40, borderRadius: 13, backgroundColor: "#2A0A0C", alignItems: "center", justifyContent: "center" }}><Icon name={row === "App Notifications" ? "chat-bubble-outline" : "notifications"} size={20} color={CINEMAX.red} /></View><View style={{ flex: 1 }}><Text style={{ color: CINEMAX.white, fontSize: 14, fontWeight: "800" }}>{row}</Text><Text style={{ color: CINEMAX.muted, fontSize: 11, marginTop: 4 }}>Receive updates and alerts</Text></View><View style={{ width: 42, height: 24, borderRadius: 14, backgroundColor: CINEMAX.red, padding: 3, alignItems: "flex-end" }}><View style={{ width: 18, height: 18, borderRadius: 9, backgroundColor: CINEMAX.white }} /></View></View>)}</ScrollView></ScreenShell>;
+}
