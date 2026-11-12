@@ -52,3 +52,14 @@ Validation evidence: `pnpm check` and `pnpm lint` pass; the Live TV procedure re
 - [x] Add native Expo local downloads with progress, persistent metadata, duplicate detection, subtitle sidecars, completed/offline playback, and deletion from the Downloads screen.
 
 Validation evidence: `pnpm check` and `pnpm lint` pass; a live series detail now exposes a fallback Season 1 when the provider omits season metadata, and Season 1 Episode 1 returned one real stream plus 12 subtitle tracks.
+
+## Full parity pass — implemented in this stage
+
+- [x] Add live MusicApi-compatible search with genre filters and playback entry points.
+- [x] Add live NovelHub search, novel detail route, chapter list, chapter content reader, and previous/next chapter navigation.
+- [x] Add live GoalNivo news article loading with article cards and external article opening.
+- [x] Persist Favorites, watch history, watch progress, appearance preferences, and notification toggles locally.
+- [x] Add resume-point tracking to the video player and expose provider subtitle choices.
+- [x] Connect App Update to the original Movie Room GitHub release manifest.
+
+The Expo implementation now covers the functional provider and library features that can run inside the managed Expo app. Android-specific capabilities such as a process-independent foreground download service, system download notifications, and public-folder media export still require a native development build or custom Expo module; they cannot be reproduced reliably in the web/managed preview alone.

@@ -7,6 +7,10 @@ import { publicProcedure, router } from "./_core/trpc";
 import * as moviebox from "./moviebox";
 import * as liveTv from "./live-tv";
 import * as sports from "./sports";
+import * as music from "./music";
+import * as novels from "./novels";
+import * as news from "./news";
+import * as update from "./update";
 import { z } from "zod";
 
 export const appRouter = router({
@@ -49,6 +53,20 @@ export const appRouter = router({
     events: publicProcedure.query(() => sports.sportsEvents()),
     leagues: publicProcedure.query(() => sports.sportLeagues()),
     channels: publicProcedure.input(z.object({ link: z.string().min(1) })).query(({ input }) => sports.eventChannels(input.link)),
+  }),
+  music: router({
+    search: publicProcedure.input(z.object({ keyword: z.string().default("Afrobeats"), page: z.number().int().min(1).default(1) }).optional()).query(({ input }) => music.search(input?.keyword, input?.page ?? 1)),
+  }),
+  novels: router({
+    search: publicProcedure.input(z.object({ keyword: z.string().default("werewolf") }).optional()).query(({ input }) => novels.search(input?.keyword)),
+    chapters: publicProcedure.input(z.object({ novelId: z.string().min(1) })).query(({ input }) => novels.chapters(input.novelId)),
+    chapter: publicProcedure.input(z.object({ fileUrl: z.string().url() })).query(({ input }) => novels.chapterContent(input.fileUrl)),
+  }),
+  news: router({
+    list: publicProcedure.query(() => news.news()),
+  }),
+  appUpdate: router({
+    check: publicProcedure.input(z.object({ currentVersion: z.string().default("1.0.0") }).optional()).query(({ input }) => update.checkUpdate(input?.currentVersion ?? "1.0.0")),
   }),
 });
 

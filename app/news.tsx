@@ -1,5 +1,5 @@
-import { FeatureScreen } from "@/components/feature-screen";
-
-export default function NewsScreen() {
-  return <FeatureScreen title="News" subtitle="The latest stories and updates from the world around you." route="/news" />;
-}
+import { ActivityIndicator, Image, Linking, Pressable, ScrollView, Text, View } from "react-native";
+import { AppHeader, CINEMAX, EmptyState, Icon, ScreenShell } from "@/components/cinemax";
+import { trpc } from "@/lib/trpc";
+import type { NewsArticle } from "@shared/content";
+export default function NewsScreen() { const query = trpc.news.list.useQuery(undefined, { staleTime: 5 * 60 * 1000 }); const articles = query.data ?? []; return <ScreenShell><AppHeader title="News" showBack /><ScrollView contentContainerStyle={{ paddingBottom: 35 }}>{query.isLoading ? <ActivityIndicator color={CINEMAX.red} style={{ marginTop: 28 }} /> : null}{query.isError ? <Text style={{ color: "#FFB8BA", textAlign: "center", margin: 20 }}>News is temporarily unavailable.</Text> : null}{!query.isLoading && !articles.length ? <EmptyState icon="public" title="No news yet" detail="GoalNivo did not return any current stories." /> : null}{articles.map((article: NewsArticle) => <Pressable key={article.id} onPress={() => void Linking.openURL(article.href)} style={({ pressed }) => [{ marginHorizontal: 16, marginTop: 12, padding: 10, borderRadius: 17, backgroundColor: CINEMAX.surface, flexDirection: "row", gap: 12 }, pressed && { opacity: 0.72 }]}><View style={{ flex: 1 }}><Text style={{ color: CINEMAX.white, fontSize: 16, lineHeight: 20, fontWeight: "900" }} numberOfLines={3}>{article.title}</Text><Text style={{ color: CINEMAX.muted, fontSize: 12, lineHeight: 17, marginTop: 7 }} numberOfLines={3}>{article.summary}</Text><Text style={{ color: CINEMAX.red, fontSize: 11, fontWeight: "800", marginTop: 9 }}>{article.age} · Read on GoalNivo</Text></View>{article.image ? <Image source={{ uri: article.image }} style={{ width: 116, height: 116, borderRadius: 13, backgroundColor: CINEMAX.surfaceRaised }} /> : <Icon name="chevron-right" size={22} color={CINEMAX.muted} />}</Pressable>)}</ScrollView></ScreenShell>; }

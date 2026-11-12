@@ -214,7 +214,7 @@ async function bffGet(path: string, params?: Record<string, string | number | un
   throw new Error("MovieBox request failed. Please try again.");
 }
 
-async function bffPost(path: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {
+export async function bffPost(path: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const token = await ensureBffToken(attempt > 0);
     const response = await request(withQuery(BFF_BASE, path), {
