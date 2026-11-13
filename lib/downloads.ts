@@ -4,6 +4,7 @@ import { Platform } from "react-native";
 
 import type { MovieSubtitle } from "@shared/moviebox";
 import { notifyDownloadComplete } from "@/lib/notifications";
+import { cancelBackgroundDownload, getBackgroundDownloadStatus, isBackgroundDownloadSupported, startBackgroundDownload } from "@/modules/cinemax-background-download";
 
 const STORAGE_KEY = "cinemax.downloads.v2";
 const DOWNLOAD_DIR = `${FileSystem.documentDirectory ?? ""}Cinemax Downloads/`;
@@ -30,6 +31,8 @@ export type DownloadRecord = {
   partUri?: string;
   subtitleUris?: string[];
   resumeData?: string;
+  nativeDownloadId?: number;
+  nativeSubtitleDownloadIds?: number[];
   downloadedBytes?: number;
   totalBytes?: number;
   includeExtras: boolean;
@@ -73,6 +76,28 @@ async function saveAll(records: DownloadRecord[]): Promise<void> {
   await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(records));
 }
 
+async function reconcileNativeDownloads(records: DownloadRecord[]): Promise<DownloadRecord[]> {
+  if (!isBackgroundDownloadSupported()) return records;
+  let changed = false;
+  const next = await Promise.all(records.map(async (record) => {
+    if (!record.nativeDownloadId || record.status === "completed") return record;
+    const native = await getBackgroundDownloadStatus(record.nativeDownloadId).catch(() => null);
+    if (!native) return record;
+    const percent = native.totalBytes > 0 ? Math.min(100, Math.round((native.downloadedBytes / native.totalBytes) * 100)) : record.percent;
+    const status: DownloadStatus = native.status === "completed" ? "completed" : native.status === "failed" ? "failed" : native.status === "paused" ? "paused" : "downloading";
+    const subtitleUris = [...(record.subtitleUris ?? [])];
+    for (const subtitleId of record.nativeSubtitleDownloadIds ?? []) {
+      const subtitle = await getBackgroundDownloadStatus(subtitleId).catch(() => null);
+      if (subtitle?.status === "completed" && subtitle.localUri && !subtitleUris.includes(subtitle.localUri)) subtitleUris.push(subtitle.localUri);
+    }
+    const updated: DownloadRecord = { ...record, status, percent: status === "completed" ? 100 : percent, downloadedBytes: native.downloadedBytes || record.downloadedBytes, totalBytes: native.totalBytes || record.totalBytes, localUri: status === "completed" ? native.localUri : record.localUri, subtitleUris: subtitleUris.length ? subtitleUris : record.subtitleUris, error: status === "failed" ? `Android download failed (${native.reason})` : undefined, updatedAt: now() };
+    if (JSON.stringify(updated) !== JSON.stringify(record)) changed = true;
+    return updated;
+  }));
+  if (changed) await saveAll(next);
+  return next;
+}
+
 export async function listDownloads(): Promise<DownloadRecord[]> {
   try {
     const raw = await AsyncStorage.getItem(STORAGE_KEY);
@@ -88,7 +113,7 @@ export async function listDownloads(): Promise<DownloadRecord[]> {
       return next;
     });
     if (changed) await saveAll(normalized);
-    return normalized;
+    return reconcileNativeDownloads(normalized);
   } catch {
     return [];
   }
@@ -118,6 +143,8 @@ export async function removeDownload(id: string): Promise<void> {
   }
   const records = await listDownloads();
   const target = records.find((item) => item.id === id);
+  if (target?.nativeDownloadId) await cancelBackgroundDownload(target.nativeDownloadId).catch(() => undefined);
+  for (const subtitleId of target?.nativeSubtitleDownloadIds ?? []) await cancelBackgroundDownload(subtitleId).catch(() => undefined);
   await deleteFile(target?.localUri);
   await deleteFile(target?.partUri);
   for (const uri of target?.subtitleUris ?? []) await deleteFile(uri);
@@ -127,6 +154,9 @@ export async function removeDownload(id: string): Promise<void> {
 export async function pauseDownload(id: string): Promise<DownloadRecord | undefined> {
   const record = await getRecord(id);
   if (!record || record.status !== "downloading") return record;
+  // Android DownloadManager owns native downloads and automatically handles transient
+  // connectivity pauses; the app must not replace that task with a JS resumable task.
+  if (record.nativeDownloadId) return record;
   const task = activeTasks.get(id);
   if (!task) {
     const paused = { ...record, status: "paused" as const, updatedAt: now() };
@@ -201,12 +231,41 @@ async function runRecord(record: DownloadRecord, onProgress?: (percent: number) 
   }
 }
 
+async function runNativeRecord(record: DownloadRecord, subtitleUrls: string[] = []): Promise<DownloadRecord | null> {
+  if (!isBackgroundDownloadSupported()) return null;
+  const baseName = `${safeName(record.title)}${episodeLabel(record.season, record.episode)}-${safeName(record.quality)}`;
+  const started = await startBackgroundDownload({
+    url: record.url.split("|", 1)[0],
+    filename: `${baseName.replace(/\s+/g, "_")}.mp4`,
+    title: record.title,
+    description: record.season > 0 ? `Downloading S${record.season}E${record.episode} for offline viewing` : "Downloading for offline viewing",
+    headers: MEDIA_HEADERS,
+  });
+  if (!started) return null;
+  const nativeSubtitleDownloadIds: number[] = [];
+  for (const [index, subtitleUrl] of subtitleUrls.slice(0, 8).entries()) {
+    const extension = subtitleExtension(subtitleUrl);
+    const subtitle = await startBackgroundDownload({ url: subtitleUrl.split("|", 1)[0], filename: `${baseName}.${index}${extension}`, title: `${record.title} subtitles`, description: "Downloading subtitles for offline viewing", headers: MEDIA_HEADERS });
+    if (subtitle) nativeSubtitleDownloadIds.push(subtitle.id);
+  }
+  const active: DownloadRecord = { ...record, nativeDownloadId: started.id, nativeSubtitleDownloadIds: nativeSubtitleDownloadIds.length ? nativeSubtitleDownloadIds : undefined, status: "downloading", error: undefined, updatedAt: now() };
+  await upsert(active);
+  return active;
+}
+
 export async function resumeDownload(id: string, onProgress?: (percent: number) => void): Promise<DownloadRecord> {
   const existingRun = activeRuns.get(id);
   if (existingRun) return existingRun;
   const record = await getRecord(id);
   if (!record) throw new Error("Download not found.");
   if (record.status === "completed") return record;
+  if (record.nativeDownloadId) {
+    const current = (await listDownloads()).find((item) => item.id === id) ?? record;
+    if (current.status === "downloading" || current.status === "paused") return current;
+    if (current.nativeDownloadId) await cancelBackgroundDownload(current.nativeDownloadId).catch(() => undefined);
+  }
+  const nativeResult = await runNativeRecord({ ...record, nativeDownloadId: undefined });
+  if (nativeResult) return nativeResult;
   const run = runRecord(record, onProgress).finally(() => activeRuns.delete(id));
   activeRuns.set(id, run);
   return run;
@@ -248,6 +307,8 @@ export async function startEpisodeDownload(input: { subjectId: string; detailPat
   await upsert(record);
 
   try {
+    const nativeResult = await runNativeRecord(record, input.includeExtras ? input.subtitles.map((subtitle) => subtitle.url).filter(Boolean) : []);
+    if (nativeResult) return nativeResult;
     const result = await resumeDownload(record.id, input.onProgress);
     if (result.status !== "completed") return result;
 

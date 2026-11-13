@@ -104,4 +104,13 @@ Validation evidence: live Witcher detail now shows Seasons 1–4 with 8 episodes
 - [x] Ensure the App Notifications toggle suppresses download-completion notifications even when Android notification permission remains granted.
 - [x] Label New Releases and News Updates as preferences only until their provider-event schedulers are implemented.
 
-Audit evidence: MovieBox home/search/detail/playback, live TV, sports home/events/leagues, music search, novel search, news list, Witcher Season 1 Episode 1 playback resolution, notification configuration, and Downloads/Notifications screens were checked. Remaining limitations are Android-only notification delivery, no process-independent foreground download service, occasional upstream MovieBox signed-MP4 `426 Forbidden`, browser HLS playback limitations, and release/news notifications without event schedulers.
+Audit evidence: MovieBox home/search/detail/playback, live TV, sports home/events/leagues, music search, novel search, news list, Witcher Season 1 Episode 1 playback resolution, notification configuration, and Downloads/Notifications screens were checked. Remaining limitations are Android-only notification delivery, occasional upstream MovieBox signed-MP4 `426 Forbidden`, browser HLS playback limitations, and release/news notifications without event schedulers.
+
+## Android background downloads — implemented
+
+- [x] Add a local Expo Android module backed by the system `DownloadManager`, with Cinemax CDN headers, visible completion notifications, app-specific storage, status queries, cancellation, and subtitle task support.
+- [x] Route Android episode downloads through the system-managed downloader so transfers continue after Cinemax's JavaScript process and UI are closed; retain the resumable Expo FileSystem path for web and fallback platforms.
+- [x] Reconcile pending, running, paused, completed, and failed native download records when Cinemax opens again, including local video and subtitle URIs.
+- [x] Hide the JavaScript pause control for system-managed Android downloads because Android owns their network lifecycle.
+
+Validation: TypeScript, Expo lint, API build, Expo Android prebuild, and Expo module autolinking passed. A native Gradle assemble remains an EAS/Dashboard step because this sandbox has no Android SDK.
