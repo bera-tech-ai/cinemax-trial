@@ -83,3 +83,12 @@ Validation evidence: `pnpm check`, `pnpm lint`, `pnpm build`, Metro on port 8081
 ## Native foreground-service/export limitation — open
 
 - [ ] Add a process-independent Android foreground download service, system download action notifications, and public-folder media export through a custom Expo module or a bare/native development build. The current managed Expo project intentionally keeps resumable downloads and notifications in JavaScript/native Expo APIs; these three capabilities cannot be made reliable in the web preview alone.
+
+## User-requested polish and parity correction — complete
+
+- [x] Add an explicit loading spinner and progress message while a MovieBox stream is resolving or the video element is buffering, including a retry-safe error state.
+- [x] Preserve the MovieBox BFF `resource.seasons` object when merging detail responses, parse real season counts and available episode numbers, and pass the selected season and episode into watch/download playback requests.
+- [x] Add the About Developer screen with the supplied CINEMAX, Bera Tech, Bruce Bera, technology, project, contact, brand, and legal/support information.
+- [x] Replace the hard-coded third-party update manifest with an optional `CINEMAX_UPDATE_MANIFEST_URL`; until the Cinemax repository is connected, the app clearly reports that the update source is not connected instead of checking another project.
+
+Validation evidence: live Witcher detail now shows Seasons 1–4 with 8 episodes each; the API reports the available Season 3 episode list; the About Developer route renders at mobile width; the player screenshot shows the new loading spinner and “This can take a few seconds” message; `pnpm check`, `pnpm lint`, and `pnpm build` pass.

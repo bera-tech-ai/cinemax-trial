@@ -390,9 +390,11 @@ function detailFrom(subjectId: string, primary?: Record<string, unknown>, second
       const ep = item as Record<string, unknown>;
       return [{ number: Number(ep.ep ?? ep.episode ?? ep.episodeNumber ?? ep.number ?? 0), title: text(ep.title) || text(ep.name) || text(ep.epName), image: imageUrl(ep, "still", "stills", "cover", "image", "thumbnail"), overview: text(ep.overview) || text(ep.description), minutes: Number(ep.minutes ?? ep.duration ?? ep.runtime ?? 0), rating: text(ep.imdbRatingValue) || text(ep.rating) || text(ep.voteAverage) }];
     }).filter((episode) => episode.number > 0) : [];
-    const maxEpisode = Math.max(1, Number(record.maxEp ?? 0), ...parsedEpisodes.map((episode) => episode.number));
+    const listedEpisodes = text(record.allEp).split(",").map(Number).filter((number) => number > 0);
+    const availableEpisodes = parsedEpisodes.length ? parsedEpisodes : listedEpisodes.map((number) => ({ number, title: `Episode ${number}`, image: "", overview: "", minutes: 0, rating: "" }));
+    const maxEpisode = Math.max(1, Number(record.maxEp ?? 0), ...availableEpisodes.map((episode) => episode.number));
     seasons.push({ season, maxEpisode });
-    if (parsedEpisodes.length) episodes[String(season)] = parsedEpisodes;
+    if (availableEpisodes.length) episodes[String(season)] = availableEpisodes;
   });
   if (base.isSeries && !seasons.length) seasons.push({ season: 1, maxEpisode: 1 });
   const related = values.flatMap((value) => collectTitles(value)).filter((title) => title.id !== subjectId).slice(0, 24);
@@ -411,7 +413,8 @@ export async function detail(subjectId: string): Promise<MovieDetail> {
   }
   if (!subject && !bff) throw new Error("Title not found.");
   const bffSubject = bff?.subject && typeof bff.subject === "object" ? bff.subject as Record<string, unknown> : undefined;
-  return detailFrom(subjectId, subject, bffSubject ?? bff);
+  const bffDetail = bffSubject ? { ...bffSubject, resource: bff?.resource ?? bffSubject.resource } : bff;
+  return detailFrom(subjectId, subject, bffDetail);
 }
 
 export async function playback(subjectId: string, detailPath: string, season = 0, episode = 0): Promise<MoviePlayback> {
