@@ -1,0 +1,9 @@
+{
+  "version": "1.0.0",
+  "title": "Cinemax 1.0.0",
+  "notes": [
+    "Initial Cinemax release.",
+    "MovieBox streaming, seasons and episodes, Live TV, Sports, Music, Novels, downloads, subtitles, notifications, and library history are included."
+  ],
+  "url": "https://github.com/bera-tech-ai/cinemax-trial/releases"
+}

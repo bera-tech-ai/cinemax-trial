@@ -92,3 +92,9 @@ Validation evidence: `pnpm check`, `pnpm lint`, `pnpm build`, Metro on port 8081
 - [x] Replace the hard-coded third-party update manifest with an optional `CINEMAX_UPDATE_MANIFEST_URL`; until the Cinemax repository is connected, the app clearly reports that the update source is not connected instead of checking another project.
 
 Validation evidence: live Witcher detail now shows Seasons 1–4 with 8 episodes each; the API reports the available Season 3 episode list; the About Developer route renders at mobile width; the player screenshot shows the new loading spinner and “This can take a few seconds” message; `pnpm check`, `pnpm lint`, and `pnpm build` pass.
+
+## Private GitHub update channel — complete
+
+- [x] Connect the update checker to `bera-tech-ai/cinemax-trial` through the authenticated GitHub Contents API without exposing repository credentials to the mobile bundle.
+- [x] Add `cinemax-update.json` as the release metadata contract containing the current version, changelog, and release URL.
+- [x] Store `CINEMAX_GITHUB_TOKEN` as a production-only server secret with read-only repository Contents access; the update button reports the configured manifest version and opens the configured release URL when a newer version is published.
