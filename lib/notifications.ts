@@ -2,6 +2,7 @@ import * as Notifications from "expo-notifications";
 import { Platform } from "react-native";
 
 import type { DownloadRecord } from "@/lib/downloads";
+import { getSettings } from "@/lib/library";
 
 let configured = false;
 
@@ -44,6 +45,8 @@ export async function requestNotificationPermission(): Promise<boolean> {
 
 export async function notifyDownloadComplete(record: Pick<DownloadRecord, "title" | "quality" | "season" | "episode">): Promise<void> {
   if (Platform.OS === "web") return;
+  const settings = await getSettings();
+  if (!settings.notifications) return;
   await configureNotifications();
   const permission = await Notifications.getPermissionsAsync();
   if (!permission.granted) return;

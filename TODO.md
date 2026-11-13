@@ -98,3 +98,10 @@ Validation evidence: live Witcher detail now shows Seasons 1–4 with 8 episodes
 - [x] Connect the update checker to `bera-tech-ai/cinemax-trial` through the authenticated GitHub Contents API without exposing repository credentials to the mobile bundle.
 - [x] Add `cinemax-update.json` as the release metadata contract containing the current version, changelog, and release URL.
 - [x] Store `CINEMAX_GITHUB_TOKEN` as a production-only server secret with read-only repository Contents access; the update button reports the configured manifest version and opens the configured release URL when a newer version is published.
+
+## Functionality audit — complete
+
+- [x] Ensure the App Notifications toggle suppresses download-completion notifications even when Android notification permission remains granted.
+- [x] Label New Releases and News Updates as preferences only until their provider-event schedulers are implemented.
+
+Audit evidence: MovieBox home/search/detail/playback, live TV, sports home/events/leagues, music search, novel search, news list, Witcher Season 1 Episode 1 playback resolution, notification configuration, and Downloads/Notifications screens were checked. Remaining limitations are Android-only notification delivery, no process-independent foreground download service, occasional upstream MovieBox signed-MP4 `426 Forbidden`, browser HLS playback limitations, and release/news notifications without event schedulers.

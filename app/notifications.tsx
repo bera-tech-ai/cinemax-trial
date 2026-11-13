@@ -6,8 +6,8 @@ import { requestNotificationPermission } from "@/lib/notifications";
 
 const rows: { key: keyof AppSettings; title: string; subtitle: string; icon: "chat-bubble-outline" | "notifications" }[] = [
   { key: "notifications", title: "App Notifications", subtitle: "Receive download status and alerts", icon: "chat-bubble-outline" },
-  { key: "releases", title: "New Releases", subtitle: "Get notified about new movies", icon: "notifications" },
-  { key: "news", title: "News Updates", subtitle: "Latest news and articles", icon: "notifications" },
+  { key: "releases", title: "New Releases", subtitle: "Preference saved; release alerts coming soon", icon: "notifications" },
+  { key: "news", title: "News Updates", subtitle: "Preference saved; news alerts coming soon", icon: "notifications" },
 ];
 
 export default function NotificationsScreen() {
