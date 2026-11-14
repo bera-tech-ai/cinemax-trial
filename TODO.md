@@ -1,7 +1,7 @@
 
 
-## Update and regression bug-fix pass — complete
+## MovieBox homepage parity and genre navigation — complete
 
-The update checker now compares semantic versions, uses the installed native application version at runtime, and the private manifest is set to 1.0.1 so an installed 1.0.0 build can detect it. Header Search/More action buttons now navigate correctly, Music favorites persist locally, native DownloadManager notifications respect the app notification setting, and Sports Events/individual event channels fail safely with an empty state instead of HTTP 500 when the encrypted feed is unavailable.
+Compared the live MovieBox homepage with Cinemax. MovieBox presents many vertically stacked catalog sections with horizontal title rails and More/See all actions. Cinemax now renders every live section returned by MovieBox Home instead of only the first two rails. The Home and Explore Action, Comedy, Drama, Horror, Sci-Fi, and Thriller tiles now open real filtered catalogs, and the Movies screen displays the selected genre with its matching live titles.
 
-Regression evidence: TypeScript, Expo lint, API build, and whitespace checks pass. Live provider smoke tests returned Live TV, Sports Home, Sports Leagues, Music, Novels, and News data; Sports Events now returns a safe empty list when its upstream feed is unavailable. The private manifest is ready to be pushed with the new 1.0.1 metadata.
+Live preview evidence: Home loaded 19 provider sections and hundreds of titles; clicking Action opened `/movies?genre=Action` with a filtered Action catalog containing real MovieBox titles. `pnpm check`, `pnpm lint`, `pnpm build`, and `git diff --check` pass.

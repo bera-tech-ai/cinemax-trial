@@ -13,6 +13,7 @@ const discover = [
 export default function ExploreScreen() {
   const router = useRouter();
   const openMovies = () => router.push("/movies" as Href);
+  const openGenre = (genre: string) => router.push({ pathname: "/movies", params: { genre } });
   return (
     <ScreenShell>
       <AppHeader title="Explore" />
@@ -27,12 +28,12 @@ export default function ExploreScreen() {
         </ScrollView>
         <SectionHeader title="Genres" action="See all" onPress={openMovies} />
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12, paddingHorizontal: 16 }}>
-          <CategoryTile label="Action" icon="local-fire-department" onPress={openMovies} />
-          <CategoryTile label="Comedy" icon="sentiment-very-satisfied" color="#8F3DFF" onPress={openMovies} />
-          <CategoryTile label="Drama" icon="theater-comedy" color="#1677FF" onPress={openMovies} />
-          <CategoryTile label="Horror" icon="visibility-off" color="#DD237B" onPress={openMovies} />
-          <CategoryTile label="Sci-fi" icon="auto-awesome" color="#00A884" onPress={openMovies} />
-          <CategoryTile label="Thriller" icon="bolt" color="#D99116" onPress={openMovies} />
+          <CategoryTile label="Action" icon="local-fire-department" onPress={() => openGenre("Action")} />
+          <CategoryTile label="Comedy" icon="sentiment-very-satisfied" color="#8F3DFF" onPress={() => openGenre("Comedy")} />
+          <CategoryTile label="Drama" icon="theater-comedy" color="#1677FF" onPress={() => openGenre("Drama")} />
+          <CategoryTile label="Horror" icon="visibility-off" color="#DD237B" onPress={() => openGenre("Horror")} />
+          <CategoryTile label="Sci-fi" icon="auto-awesome" color="#00A884" onPress={() => openGenre("Sci-Fi")} />
+          <CategoryTile label="Thriller" icon="bolt" color="#D99116" onPress={() => openGenre("Thriller")} />
         </View>
         <SectionHeader title="Discover something new" action="See all" onPress={openMovies} />
         <PosterRail items={discover} onPress={openMovies} />
