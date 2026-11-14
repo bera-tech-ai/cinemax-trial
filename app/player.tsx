@@ -86,7 +86,8 @@ export default function PlayerScreen() {
   const streamUrl = parsed.url;
   const options = useMemo(() => ({ ...parsed.options, ...splitStreamOptions(routeOptions).options }), [parsed.options, routeOptions]);
   const mediaSourceUrl = streamUrl && Platform.OS === "web" && isProxyableHost(streamUrl) ? `${getApiBaseUrl()}/api/media-proxy?url=${encodeURIComponent(streamUrl)}` : streamUrl;
-  const headers = mediaSourceUrl.startsWith("file:") || Platform.OS === "web" ? undefined : { Referer: options.referer || PLAYER_REFERER, Origin: options.origin || (options.referer || PLAYER_REFERER).replace(/\/$/, ""), ...(options.cookie ? { Cookie: options.cookie } : {}), "User-Agent": options["user-agent"] || PLAYER_USER_AGENT };
+  const localMedia = /^(file|content):/i.test(mediaSourceUrl);
+  const headers = localMedia || Platform.OS === "web" ? undefined : { Referer: options.referer || PLAYER_REFERER, Origin: options.origin || (options.referer || PLAYER_REFERER).replace(/\/$/, ""), ...(options.cookie ? { Cookie: options.cookie } : {}), "User-Agent": options["user-agent"] || PLAYER_USER_AGENT };
   const playerSource = mediaSourceUrl ? { uri: mediaSourceUrl, headers, contentType: contentTypeFor(streamUrl), useCaching: Platform.OS !== "web" && !isLive, metadata: { title: String(title ?? "Cinemax"), artist: "Cinemax" } } : null;
   const player = useVideoPlayer(playerSource, (instance) => { instance.timeUpdateEventInterval = 5; if (mediaSourceUrl) instance.play(); });
   const selectedSubtitle = subtitleList.find((item) => (item.code || item.language) === subtitleKey);

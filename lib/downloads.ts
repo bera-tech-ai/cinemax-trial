@@ -80,7 +80,7 @@ async function reconcileNativeDownloads(records: DownloadRecord[]): Promise<Down
   if (!isBackgroundDownloadSupported()) return records;
   let changed = false;
   const next = await Promise.all(records.map(async (record) => {
-    if (!record.nativeDownloadId || record.status === "completed") return record;
+    if (!record.nativeDownloadId) return record;
     const native = await getBackgroundDownloadStatus(record.nativeDownloadId).catch(() => null);
     if (!native) return record;
     const percent = native.totalBytes > 0 ? Math.min(100, Math.round((native.downloadedBytes / native.totalBytes) * 100)) : record.percent;
@@ -242,12 +242,11 @@ async function runNativeRecord(record: DownloadRecord, subtitleUrls: string[] = 
     headers: MEDIA_HEADERS,
   });
   if (!started) return null;
-  const nativeSubtitleDownloadIds: number[] = [];
-  for (const [index, subtitleUrl] of subtitleUrls.slice(0, 8).entries()) {
+  const subtitleTasks = await Promise.all(subtitleUrls.slice(0, 8).map((subtitleUrl, index) => {
     const extension = subtitleExtension(subtitleUrl);
-    const subtitle = await startBackgroundDownload({ url: subtitleUrl.split("|", 1)[0], filename: `${baseName}.${index}${extension}`, title: `${record.title} subtitles`, description: "Downloading subtitles for offline viewing", headers: MEDIA_HEADERS });
-    if (subtitle) nativeSubtitleDownloadIds.push(subtitle.id);
-  }
+    return startBackgroundDownload({ url: subtitleUrl.split("|", 1)[0], filename: `${baseName}.${index}${extension}`, title: `${record.title} subtitles`, description: "Downloading subtitles for offline viewing", headers: MEDIA_HEADERS });
+  }));
+  const nativeSubtitleDownloadIds = subtitleTasks.filter((task): task is { id: number } => Boolean(task)).map((task) => task.id);
   const active: DownloadRecord = { ...record, nativeDownloadId: started.id, nativeSubtitleDownloadIds: nativeSubtitleDownloadIds.length ? nativeSubtitleDownloadIds : undefined, status: "downloading", error: undefined, updatedAt: now() };
   await upsert(active);
   return active;
