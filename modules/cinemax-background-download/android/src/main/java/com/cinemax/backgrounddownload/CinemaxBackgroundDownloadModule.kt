@@ -21,12 +21,13 @@ class CinemaxBackgroundDownloadModule : Module() {
       val filename = options["filename"]?.toString()?.trim().orEmpty().ifEmpty { "cinemax-video.mp4" }
       val title = options["title"]?.toString()?.trim().orEmpty().ifEmpty { "Cinemax download" }
       val description = options["description"]?.toString()?.trim().orEmpty().ifEmpty { "Downloading for offline viewing" }
+      val showNotification = options["showNotification"] as? Boolean ?: true
       val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
       val request = DownloadManager.Request(Uri.parse(url))
         .setTitle(title)
         .setDescription(description)
         .setMimeType("video/mp4")
-        .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+        .setNotificationVisibility(if (showNotification) DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED else DownloadManager.Request.VISIBILITY_HIDDEN)
         .setAllowedOverMetered(true)
         .setAllowedOverRoaming(true)
         .setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, filename)

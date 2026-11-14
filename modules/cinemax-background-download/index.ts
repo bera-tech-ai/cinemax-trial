@@ -11,7 +11,7 @@ type NativeDownloadStatus = {
 };
 
 type NativeDownloadModule = {
-  startDownload(options: { url: string; filename: string; title: string; description: string; headers: Record<string, string> }): Promise<{ id: number }>;
+  startDownload(options: { url: string; filename: string; title: string; description: string; headers: Record<string, string>; showNotification?: boolean }): Promise<{ id: number }>;
   getStatus(id: number): Promise<NativeDownloadStatus>;
   cancelDownload(id: number): Promise<void>;
 };
@@ -33,7 +33,7 @@ export function isBackgroundDownloadSupported(): boolean {
   return Boolean(getNativeModule());
 }
 
-export async function startBackgroundDownload(options: { url: string; filename: string; title: string; description: string; headers: Record<string, string> }): Promise<{ id: number } | null> {
+export async function startBackgroundDownload(options: { url: string; filename: string; title: string; description: string; headers: Record<string, string>; showNotification?: boolean }): Promise<{ id: number } | null> {
   return getNativeModule()?.startDownload(options) ?? null;
 }
 

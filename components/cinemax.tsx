@@ -78,7 +78,7 @@ export function AppHeader({ title, showBack = false, action }: { title?: string;
       {title ? <Text style={styles.headerTitle}>{title}</Text> : <Wordmark />}
       <View style={styles.headerSpacer} />
       {action ? (
-        <Pressable style={styles.iconButton} hitSlop={12}>
+        <Pressable onPress={action === "search" ? () => router.push("/search" as Href) : action === "more-vert" ? () => router.push("/more" as Href) : undefined} style={styles.iconButton} hitSlop={12}>
           <Icon name={action} size={22} />
         </Pressable>
       ) : (

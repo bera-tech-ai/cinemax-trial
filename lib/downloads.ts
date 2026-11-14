@@ -4,6 +4,7 @@ import { Platform } from "react-native";
 
 import type { MovieSubtitle } from "@shared/moviebox";
 import { notifyDownloadComplete } from "@/lib/notifications";
+import { getSettings } from "@/lib/library";
 import { cancelBackgroundDownload, getBackgroundDownloadStatus, isBackgroundDownloadSupported, startBackgroundDownload } from "@/modules/cinemax-background-download";
 
 const STORAGE_KEY = "cinemax.downloads.v2";
@@ -233,6 +234,7 @@ async function runRecord(record: DownloadRecord, onProgress?: (percent: number) 
 
 async function runNativeRecord(record: DownloadRecord, subtitleUrls: string[] = []): Promise<DownloadRecord | null> {
   if (!isBackgroundDownloadSupported()) return null;
+  const showNotification = (await getSettings()).notifications;
   const baseName = `${safeName(record.title)}${episodeLabel(record.season, record.episode)}-${safeName(record.quality)}`;
   const started = await startBackgroundDownload({
     url: record.url.split("|", 1)[0],
@@ -240,11 +242,12 @@ async function runNativeRecord(record: DownloadRecord, subtitleUrls: string[] = 
     title: record.title,
     description: record.season > 0 ? `Downloading S${record.season}E${record.episode} for offline viewing` : "Downloading for offline viewing",
     headers: MEDIA_HEADERS,
+    showNotification,
   });
   if (!started) return null;
   const subtitleTasks = await Promise.all(subtitleUrls.slice(0, 8).map((subtitleUrl, index) => {
     const extension = subtitleExtension(subtitleUrl);
-    return startBackgroundDownload({ url: subtitleUrl.split("|", 1)[0], filename: `${baseName}.${index}${extension}`, title: `${record.title} subtitles`, description: "Downloading subtitles for offline viewing", headers: MEDIA_HEADERS });
+    return startBackgroundDownload({ url: subtitleUrl.split("|", 1)[0], filename: `${baseName}.${index}${extension}`, title: `${record.title} subtitles`, description: "Downloading subtitles for offline viewing", headers: MEDIA_HEADERS, showNotification });
   }));
   const nativeSubtitleDownloadIds = subtitleTasks.filter((task): task is { id: number } => Boolean(task)).map((task) => task.id);
   const active: DownloadRecord = { ...record, nativeDownloadId: started.id, nativeSubtitleDownloadIds: nativeSubtitleDownloadIds.length ? nativeSubtitleDownloadIds : undefined, status: "downloading", error: undefined, updatedAt: now() };

@@ -1,9 +1,11 @@
 {
-  "version": "1.0.0",
-  "title": "Cinemax 1.0.0",
+  "version": "1.0.1",
+  "title": "Cinemax 1.0.1",
   "notes": [
-    "Initial Cinemax release.",
-    "MovieBox streaming, seasons and episodes, Live TV, Sports, Music, Novels, downloads, subtitles, notifications, and library history are included."
+    "Improved update detection and version reporting.",
+    "Fixed offline playback for completed Android downloads.",
+    "Added Quick Download, Select All, and bulk episode downloads.",
+    "Improved background download reconciliation and notification behavior."
   ],
   "url": "https://github.com/bera-tech-ai/cinemax-trial/releases"
 }

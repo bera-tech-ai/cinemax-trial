@@ -1,10 +1,7 @@
 
 
-## Offline playback and Quick Download UX — complete
+## Update and regression bug-fix pass — complete
 
-- [x] Persist Android DownloadManager's playable content URI for completed files and omit network headers for `file://` and `content://` offline sources.
-- [x] Add a visible Quick Download rail near the title controls so users do not need to scroll to the end of a long details page to start a download.
-- [x] Add per-episode selection with Select all/Clear all controls for the active season.
-- [x] Add bulk episode downloading with three-at-a-time playback resolution and enqueueing, plus parallel subtitle task creation.
+The update checker now compares semantic versions, uses the installed native application version at runtime, and the private manifest is set to 1.0.1 so an installed 1.0.0 build can detect it. Header Search/More action buttons now navigate correctly, Music favorites persist locally, native DownloadManager notifications respect the app notification setting, and Sports Events/individual event channels fail safely with an empty state instead of HTTP 500 when the encrypted feed is unavailable.
 
-Validation: TypeScript, Expo lint, API build, git whitespace checks, Android Expo prebuild, and native module autolinking pass. Download speed remains dependent on the provider CDN and Android system DownloadManager; the app now starts bulk work concurrently without sacrificing background reliability.
+Regression evidence: TypeScript, Expo lint, API build, and whitespace checks pass. Live provider smoke tests returned Live TV, Sports Home, Sports Leagues, Music, Novels, and News data; Sports Events now returns a safe empty list when its upstream feed is unavailable. The private manifest is ready to be pushed with the new 1.0.1 metadata.
