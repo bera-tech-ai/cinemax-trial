@@ -1,7 +1,7 @@
 
 
-## MovieBox homepage parity and genre navigation — complete
+## Expanded genre coverage — complete
 
-Compared the live MovieBox homepage with Cinemax. MovieBox presents many vertically stacked catalog sections with horizontal title rails and More/See all actions. Cinemax now renders every live section returned by MovieBox Home instead of only the first two rails. The Home and Explore Action, Comedy, Drama, Horror, Sci-Fi, and Thriller tiles now open real filtered catalogs, and the Movies screen displays the selected genre with its matching live titles.
+Added Anime, Animation, Mystery, Romance, Crime, Adventure, and Fantasy to the Home horizontal genre rail, Explore genre grid, and Movies filter chips. Each option uses the same live MovieBox catalog filtering as Action, Comedy, Drama, Horror, Sci-Fi, and Thriller.
 
-Live preview evidence: Home loaded 19 provider sections and hundreds of titles; clicking Action opened `/movies?genre=Action` with a filtered Action catalog containing real MovieBox titles. `pnpm check`, `pnpm lint`, `pnpm build`, and `git diff --check` pass.
+Live preview evidence: Home shows all additional genre buttons; clicking Anime opened `/movies?genre=Anime` with real anime titles including Dragon Ball Super: Beerus, JoJo's Bizarre Adventure, Bleach, Tokyo Revengers, and others. Provider counts confirmed titles for every new genre.

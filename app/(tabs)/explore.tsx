@@ -34,6 +34,13 @@ export default function ExploreScreen() {
           <CategoryTile label="Horror" icon="visibility-off" color="#DD237B" onPress={() => openGenre("Horror")} />
           <CategoryTile label="Sci-fi" icon="auto-awesome" color="#00A884" onPress={() => openGenre("Sci-Fi")} />
           <CategoryTile label="Thriller" icon="bolt" color="#D99116" onPress={() => openGenre("Thriller")} />
+          <CategoryTile label="Anime" icon="animation" color="#FF6B35" onPress={() => openGenre("Anime")} />
+          <CategoryTile label="Animation" icon="movie" color="#E91E63" onPress={() => openGenre("Animation")} />
+          <CategoryTile label="Mystery" icon="help-outline" color="#795548" onPress={() => openGenre("Mystery")} />
+          <CategoryTile label="Romance" icon="favorite" color="#EC407A" onPress={() => openGenre("Romance")} />
+          <CategoryTile label="Crime" icon="gavel" color="#607D8B" onPress={() => openGenre("Crime")} />
+          <CategoryTile label="Adventure" icon="explore" color="#4CAF50" onPress={() => openGenre("Adventure")} />
+          <CategoryTile label="Fantasy" icon="auto-awesome" color="#673AB7" onPress={() => openGenre("Fantasy")} />
         </View>
         <SectionHeader title="Discover something new" action="See all" onPress={openMovies} />
         <PosterRail items={discover} onPress={openMovies} />

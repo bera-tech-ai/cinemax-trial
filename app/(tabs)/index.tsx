@@ -34,12 +34,19 @@ export default function HomeScreen() {
         {homeQuery.isLoading ? <View style={{ paddingTop: 18 }}><ActivityIndicator color={CINEMAX.red} /></View> : null}
         {homeQuery.isError ? <View style={{ margin: 16, padding: 14, borderRadius: 16, backgroundColor: "#2A0A0C" }}><Text style={{ color: CINEMAX.white, fontWeight: "800" }}>MovieBox is temporarily unavailable.</Text><Text style={{ color: "#FFB8BA", fontSize: 12, marginTop: 5 }}>Pull to refresh or try again shortly.</Text></View> : null}
         <SectionHeader title="Browse by genre" action="" />
-        <View style={{ flexDirection: "row", gap: 12, paddingHorizontal: 16 }}>
-          <CategoryTile label="Action" icon="local-fire-department" onPress={() => openGenre("Action")} />
-          <CategoryTile label="Comedy" icon="sentiment-very-satisfied" color="#8F3DFF" onPress={() => openGenre("Comedy")} />
-          <CategoryTile label="Drama" icon="theater-comedy" color="#1677FF" onPress={() => openGenre("Drama")} />
-          <CategoryTile label="Sci-fi" icon="auto-awesome" color="#00A884" onPress={() => openGenre("Sci-Fi")} />
-        </View>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 14, paddingHorizontal: 16 }}>
+          <View style={{ width: 78 }}><CategoryTile label="Action" icon="local-fire-department" onPress={() => openGenre("Action")} /></View>
+          <View style={{ width: 78 }}><CategoryTile label="Comedy" icon="sentiment-very-satisfied" color="#8F3DFF" onPress={() => openGenre("Comedy")} /></View>
+          <View style={{ width: 78 }}><CategoryTile label="Drama" icon="theater-comedy" color="#1677FF" onPress={() => openGenre("Drama")} /></View>
+          <View style={{ width: 78 }}><CategoryTile label="Sci-fi" icon="auto-awesome" color="#00A884" onPress={() => openGenre("Sci-Fi")} /></View>
+          <View style={{ width: 78 }}><CategoryTile label="Anime" icon="animation" color="#FF6B35" onPress={() => openGenre("Anime")} /></View>
+          <View style={{ width: 78 }}><CategoryTile label="Animation" icon="movie" color="#E91E63" onPress={() => openGenre("Animation")} /></View>
+          <View style={{ width: 78 }}><CategoryTile label="Mystery" icon="help-outline" color="#795548" onPress={() => openGenre("Mystery")} /></View>
+          <View style={{ width: 78 }}><CategoryTile label="Romance" icon="favorite" color="#EC407A" onPress={() => openGenre("Romance")} /></View>
+          <View style={{ width: 78 }}><CategoryTile label="Crime" icon="gavel" color="#607D8B" onPress={() => openGenre("Crime")} /></View>
+          <View style={{ width: 78 }}><CategoryTile label="Adventure" icon="explore" color="#4CAF50" onPress={() => openGenre("Adventure")} /></View>
+          <View style={{ width: 78 }}><CategoryTile label="Fantasy" icon="auto-awesome" color="#673AB7" onPress={() => openGenre("Fantasy")} /></View>
+        </ScrollView>
         {sections.map((section) => { const items = section.items.map(titleToPoster); return <View key={section.title} style={{ marginTop: 4 }}><SectionHeader title={section.title} action="See all" onPress={openMovies} /><PosterRail items={items} onPress={openTitle} /></View>; })}
         {!homeQuery.isLoading && !homeQuery.data && !homeQuery.isError ? <EmptyState title="No catalog yet" detail="MovieBox did not return any titles." /> : null}
         <View style={{ margin: 16, padding: 18, backgroundColor: CINEMAX.surface, borderRadius: 20 }}>
