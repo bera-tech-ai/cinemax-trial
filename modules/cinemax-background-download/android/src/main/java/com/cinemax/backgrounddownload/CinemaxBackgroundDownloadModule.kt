@@ -15,19 +15,43 @@ class CinemaxBackgroundDownloadModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("CinemaxBackgroundDownload")
 
+    AsyncFunction("setNotificationsEnabled") { enabled: Boolean ->
+      context.getSharedPreferences(DownloadMetadata.PREFERENCES, Context.MODE_PRIVATE)
+        .edit()
+        .putBoolean(DownloadMetadata.NOTIFICATIONS_ENABLED, enabled)
+        .commit()
+      Unit
+    }
+
+    AsyncFunction("getDownloadIdForRecord") { recordId: String ->
+      val id = context.getSharedPreferences(DownloadMetadata.PREFERENCES, Context.MODE_PRIVATE)
+        .getLong(DownloadMetadata.recordIdKey(recordId), -1L)
+      if (id > 0L) id.toDouble() else null
+    }
+
+    AsyncFunction("clearDownloadRecordMapping") { recordId: String ->
+      context.getSharedPreferences(DownloadMetadata.PREFERENCES, Context.MODE_PRIVATE)
+        .edit()
+        .remove(DownloadMetadata.recordIdKey(recordId))
+        .commit()
+      Unit
+    }
+
     AsyncFunction("startDownload") { options: Map<String, Any?> ->
       val url = options["url"]?.toString()?.trim().orEmpty()
       require(url.isNotEmpty()) { "A download URL is required" }
       val filename = options["filename"]?.toString()?.trim().orEmpty().ifEmpty { "cinemax-video.mp4" }
       val title = options["title"]?.toString()?.trim().orEmpty().ifEmpty { "Cinemax download" }
       val description = options["description"]?.toString()?.trim().orEmpty().ifEmpty { "Downloading for offline viewing" }
-      val showNotification = options["showNotification"] as? Boolean ?: true
+      val completionUrl = options["completionUrl"]?.toString()?.trim().orEmpty()
+      val recordId = options["recordId"]?.toString()?.trim().orEmpty()
+      val notificationsEnabled = options["notificationsEnabled"] as? Boolean
       val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
       val request = DownloadManager.Request(Uri.parse(url))
         .setTitle(title)
         .setDescription(description)
         .setMimeType("video/mp4")
-        .setNotificationVisibility(if (showNotification) DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED else DownloadManager.Request.VISIBILITY_HIDDEN)
+        .setNotificationVisibility(DownloadManager.Request.VISIBILITY_HIDDEN)
         .setAllowedOverMetered(true)
         .setAllowedOverRoaming(true)
         .setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, filename)
@@ -38,7 +62,18 @@ class CinemaxBackgroundDownloadModule : Module() {
         val headerValue = value?.toString()?.trim().orEmpty()
         if (key.isNotBlank() && headerValue.isNotBlank()) request.addRequestHeader(key, headerValue)
       }
-      mapOf("id" to manager.enqueue(request).toDouble())
+      val id = manager.enqueue(request)
+      if (completionUrl.isNotEmpty() || recordId.isNotEmpty() || notificationsEnabled != null) {
+        val metadata = context.getSharedPreferences(DownloadMetadata.PREFERENCES, Context.MODE_PRIVATE).edit()
+        if (notificationsEnabled != null) metadata.putBoolean(DownloadMetadata.NOTIFICATIONS_ENABLED, notificationsEnabled)
+        if (completionUrl.isNotEmpty()) {
+          metadata.putString(DownloadMetadata.completionUrlKey(id), completionUrl)
+          metadata.putString(DownloadMetadata.titleKey(id), title)
+        }
+        if (recordId.isNotEmpty()) metadata.putLong(DownloadMetadata.recordIdKey(recordId), id)
+        metadata.commit()
+      }
+      mapOf("id" to id.toDouble())
     }
 
     AsyncFunction("getStatus") { id: Double ->
@@ -49,7 +84,14 @@ class CinemaxBackgroundDownloadModule : Module() {
 
     AsyncFunction("cancelDownload") { id: Double ->
       val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-      manager.remove(id.toLong())
+      val downloadId = id.toLong()
+      manager.remove(downloadId)
+      context.getSharedPreferences(DownloadMetadata.PREFERENCES, Context.MODE_PRIVATE)
+        .edit()
+        .remove(DownloadMetadata.completionUrlKey(downloadId))
+        .remove(DownloadMetadata.titleKey(downloadId))
+        .apply()
+      Unit
     }
   }
 

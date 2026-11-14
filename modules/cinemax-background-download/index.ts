@@ -11,7 +11,10 @@ type NativeDownloadStatus = {
 };
 
 type NativeDownloadModule = {
-  startDownload(options: { url: string; filename: string; title: string; description: string; headers: Record<string, string>; showNotification?: boolean }): Promise<{ id: number }>;
+  setNotificationsEnabled(enabled: boolean): Promise<void>;
+  getDownloadIdForRecord(recordId: string): Promise<number | null>;
+  clearDownloadRecordMapping(recordId: string): Promise<void>;
+  startDownload(options: { url: string; filename: string; title: string; description: string; headers: Record<string, string>; completionUrl?: string; recordId?: string; notificationsEnabled?: boolean }): Promise<{ id: number }>;
   getStatus(id: number): Promise<NativeDownloadStatus>;
   cancelDownload(id: number): Promise<void>;
 };
@@ -33,7 +36,19 @@ export function isBackgroundDownloadSupported(): boolean {
   return Boolean(getNativeModule());
 }
 
-export async function startBackgroundDownload(options: { url: string; filename: string; title: string; description: string; headers: Record<string, string>; showNotification?: boolean }): Promise<{ id: number } | null> {
+export async function setBackgroundDownloadNotificationsEnabled(enabled: boolean): Promise<void> {
+  await getNativeModule()?.setNotificationsEnabled(enabled);
+}
+
+export async function getBackgroundDownloadIdForRecord(recordId: string): Promise<number | null> {
+  return getNativeModule()?.getDownloadIdForRecord(recordId) ?? null;
+}
+
+export async function clearBackgroundDownloadRecordMapping(recordId: string): Promise<void> {
+  await getNativeModule()?.clearDownloadRecordMapping(recordId);
+}
+
+export async function startBackgroundDownload(options: { url: string; filename: string; title: string; description: string; headers: Record<string, string>; completionUrl?: string; recordId?: string; notificationsEnabled?: boolean }): Promise<{ id: number } | null> {
   return getNativeModule()?.startDownload(options) ?? null;
 }
 

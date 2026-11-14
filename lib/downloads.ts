@@ -1,11 +1,12 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as FileSystem from "expo-file-system/legacy";
+import * as Linking from "expo-linking";
 import { Platform } from "react-native";
 
 import type { MovieSubtitle } from "@shared/moviebox";
-import { notifyDownloadComplete } from "@/lib/notifications";
+import { notifyDownloadComplete, requestNotificationPermission } from "@/lib/notifications";
 import { getSettings } from "@/lib/library";
-import { cancelBackgroundDownload, getBackgroundDownloadStatus, isBackgroundDownloadSupported, startBackgroundDownload } from "@/modules/cinemax-background-download";
+import { cancelBackgroundDownload, clearBackgroundDownloadRecordMapping, getBackgroundDownloadIdForRecord, getBackgroundDownloadStatus, isBackgroundDownloadSupported, setBackgroundDownloadNotificationsEnabled, startBackgroundDownload } from "@/modules/cinemax-background-download";
 
 const STORAGE_KEY = "cinemax.downloads.v2";
 const DOWNLOAD_DIR = `${FileSystem.documentDirectory ?? ""}Cinemax Downloads/`;
@@ -55,8 +56,22 @@ function episodeLabel(season: number, episode: number): string {
   return season > 0 ? ` S${String(season).padStart(2, "0")}E${String(episode).padStart(2, "0")}` : "";
 }
 
+function parseStreamRequest(raw: string): { url: string; headers: Record<string, string> } {
+  const [url, ...options] = raw.split("|");
+  const headers: Record<string, string> = {};
+  const names: Record<string, string> = { referer: "Referer", origin: "Origin", cookie: "Cookie", "user-agent": "User-Agent" };
+  for (const option of options) {
+    const separator = option.indexOf("=");
+    if (separator <= 0) continue;
+    const name = names[option.slice(0, separator).trim().toLowerCase()];
+    const value = option.slice(separator + 1).trim();
+    if (name && value) headers[name] = value;
+  }
+  return { url: url.trim(), headers };
+}
+
 function isAdaptiveUrl(url: string): boolean {
-  const clean = url.split("|", 1)[0].split("?", 1)[0].toLowerCase();
+  const clean = parseStreamRequest(url).url.split("?", 1)[0].toLowerCase();
   return clean.endsWith(".m3u8") || clean.endsWith(".mpd");
 }
 
@@ -85,13 +100,15 @@ async function reconcileNativeDownloads(records: DownloadRecord[]): Promise<Down
     const native = await getBackgroundDownloadStatus(record.nativeDownloadId).catch(() => null);
     if (!native) return record;
     const percent = native.totalBytes > 0 ? Math.min(100, Math.round((native.downloadedBytes / native.totalBytes) * 100)) : record.percent;
-    const status: DownloadStatus = native.status === "completed" ? "completed" : native.status === "failed" ? "failed" : native.status === "paused" ? "paused" : "downloading";
+    const missingCompletedUri = native.status === "completed" && !native.localUri?.trim();
+    const status: DownloadStatus = native.status === "completed" && !missingCompletedUri ? "completed" : native.status === "failed" || native.status === "unknown" || missingCompletedUri ? "failed" : native.status === "paused" ? "paused" : "downloading";
     const subtitleUris = [...(record.subtitleUris ?? [])];
     for (const subtitleId of record.nativeSubtitleDownloadIds ?? []) {
       const subtitle = await getBackgroundDownloadStatus(subtitleId).catch(() => null);
       if (subtitle?.status === "completed" && subtitle.localUri && !subtitleUris.includes(subtitle.localUri)) subtitleUris.push(subtitle.localUri);
     }
-    const updated: DownloadRecord = { ...record, status, percent: status === "completed" ? 100 : percent, downloadedBytes: native.downloadedBytes || record.downloadedBytes, totalBytes: native.totalBytes || record.totalBytes, localUri: status === "completed" ? native.localUri : record.localUri, subtitleUris: subtitleUris.length ? subtitleUris : record.subtitleUris, error: status === "failed" ? `Android download failed (${native.reason})` : undefined, updatedAt: now() };
+    const failure = native.status === "unknown" ? "Android download record is unavailable. Remove it and download again." : missingCompletedUri ? "Android finished the download but did not return a local video URI. Remove it and download again." : `Android download failed (${native.reason})`;
+    const updated: DownloadRecord = { ...record, status, percent: status === "completed" ? 100 : percent, downloadedBytes: native.downloadedBytes > 0 ? native.downloadedBytes : record.downloadedBytes, totalBytes: native.totalBytes > 0 ? native.totalBytes : record.totalBytes, localUri: status === "completed" ? native.localUri : record.localUri, subtitleUris: subtitleUris.length ? subtitleUris : record.subtitleUris, error: status === "failed" ? failure : undefined, updatedAt: now() };
     if (JSON.stringify(updated) !== JSON.stringify(record)) changed = true;
     return updated;
   }));
@@ -104,15 +121,23 @@ export async function listDownloads(): Promise<DownloadRecord[]> {
     const raw = await AsyncStorage.getItem(STORAGE_KEY);
     const records = raw ? (JSON.parse(raw) as DownloadRecord[]) : [];
     let changed = false;
-    const normalized = records.map((record) => {
-      const next = { ...record, updatedAt: record.updatedAt ?? record.createdAt ?? now() };
+    const normalized = await Promise.all(records.map(async (record) => {
+      let recovered = record;
+      if (!recovered.nativeDownloadId && isBackgroundDownloadSupported()) {
+        const nativeId = await getBackgroundDownloadIdForRecord(recovered.id).catch(() => null);
+        if (nativeId) {
+          recovered = { ...recovered, nativeDownloadId: nativeId };
+          changed = true;
+        }
+      }
+      const next = { ...recovered, updatedAt: recovered.updatedAt ?? recovered.createdAt ?? now() };
       // Movie Room restores interrupted queued/running work as paused when the process returns.
-      if (next.status === "downloading" && !activeTasks.has(next.id)) {
+      if (next.status === "downloading" && !next.nativeDownloadId && !activeTasks.has(next.id)) {
         next.status = "paused";
         changed = true;
       }
       return next;
-    });
+    }));
     if (changed) await saveAll(normalized);
     return reconcileNativeDownloads(normalized);
   } catch {
@@ -145,6 +170,7 @@ export async function removeDownload(id: string): Promise<void> {
   const records = await listDownloads();
   const target = records.find((item) => item.id === id);
   if (target?.nativeDownloadId) await cancelBackgroundDownload(target.nativeDownloadId).catch(() => undefined);
+  if (target) await clearBackgroundDownloadRecordMapping(target.id).catch(() => undefined);
   for (const subtitleId of target?.nativeSubtitleDownloadIds ?? []) await cancelBackgroundDownload(subtitleId).catch(() => undefined);
   await deleteFile(target?.localUri);
   await deleteFile(target?.partUri);
@@ -180,7 +206,8 @@ export async function cancelDownload(id: string): Promise<void> {
 
 async function runRecord(record: DownloadRecord, onProgress?: (percent: number) => void): Promise<DownloadRecord> {
   if (!FileSystem.documentDirectory || !record.url) throw new Error("A local download path or playable stream is unavailable.");
-  if (isAdaptiveUrl(record.url)) throw new Error("This provider returned an adaptive stream. Choose an MP4 quality for offline download.");
+  const request = parseStreamRequest(record.url);
+  if (isAdaptiveUrl(request.url)) throw new Error("This provider returned an adaptive stream. Choose an MP4 quality for offline download.");
 
   await FileSystem.makeDirectoryAsync(DOWNLOAD_DIR, { intermediates: true });
   const baseName = `${safeName(record.title)}${episodeLabel(record.season, record.episode)}-${safeName(record.quality)}`;
@@ -190,9 +217,9 @@ async function runRecord(record: DownloadRecord, onProgress?: (percent: number) 
   await upsert(next);
 
   const task = FileSystem.createDownloadResumable(
-    next.url,
+    request.url,
     partUri,
-    { headers: MEDIA_HEADERS },
+    { headers: { ...MEDIA_HEADERS, ...request.headers } },
     (progress) => {
       const expected = progress.totalBytesExpectedToWrite;
       const percent = expected > 0 ? Math.min(100, Math.round((progress.totalBytesWritten / expected) * 100)) : next.percent;
@@ -234,20 +261,26 @@ async function runRecord(record: DownloadRecord, onProgress?: (percent: number) 
 
 async function runNativeRecord(record: DownloadRecord, subtitleUrls: string[] = []): Promise<DownloadRecord | null> {
   if (!isBackgroundDownloadSupported()) return null;
-  const showNotification = (await getSettings()).notifications;
+  const settings = await getSettings();
+  await setBackgroundDownloadNotificationsEnabled(settings.notifications).catch(() => undefined);
+  if (settings.notifications) await requestNotificationPermission().catch(() => false);
+  const request = parseStreamRequest(record.url);
   const baseName = `${safeName(record.title)}${episodeLabel(record.season, record.episode)}-${safeName(record.quality)}`;
   const started = await startBackgroundDownload({
-    url: record.url.split("|", 1)[0],
+    url: request.url,
     filename: `${baseName.replace(/\s+/g, "_")}.mp4`,
     title: record.title,
     description: record.season > 0 ? `Downloading S${record.season}E${record.episode} for offline viewing` : "Downloading for offline viewing",
-    headers: MEDIA_HEADERS,
-    showNotification,
+    headers: { ...MEDIA_HEADERS, ...request.headers },
+    completionUrl: Linking.createURL("downloads"),
+    recordId: record.id,
+    notificationsEnabled: settings.notifications,
   });
   if (!started) return null;
   const subtitleTasks = await Promise.all(subtitleUrls.slice(0, 8).map((subtitleUrl, index) => {
     const extension = subtitleExtension(subtitleUrl);
-    return startBackgroundDownload({ url: subtitleUrl.split("|", 1)[0], filename: `${baseName}.${index}${extension}`, title: `${record.title} subtitles`, description: "Downloading subtitles for offline viewing", headers: MEDIA_HEADERS, showNotification });
+    const subtitleRequest = parseStreamRequest(subtitleUrl);
+    return startBackgroundDownload({ url: subtitleRequest.url, filename: `${baseName}.${index}${extension}`, title: `${record.title} subtitles`, description: "Downloading subtitles for offline viewing", headers: { ...MEDIA_HEADERS, ...subtitleRequest.headers } });
   }));
   const nativeSubtitleDownloadIds = subtitleTasks.filter((task): task is { id: number } => Boolean(task)).map((task) => task.id);
   const active: DownloadRecord = { ...record, nativeDownloadId: started.id, nativeSubtitleDownloadIds: nativeSubtitleDownloadIds.length ? nativeSubtitleDownloadIds : undefined, status: "downloading", error: undefined, updatedAt: now() };
@@ -321,7 +354,8 @@ export async function startEpisodeDownload(input: { subjectId: string; detailPat
         if (!subtitle.url) continue;
         const ext = subtitleExtension(subtitle.url);
         const name = `${baseName}.${safeName(subtitle.code || subtitle.language) || `sub${index}`}${ext}`;
-        const subtitleResult = await FileSystem.downloadAsync(subtitle.url, `${DOWNLOAD_DIR}${name}`, { headers: MEDIA_HEADERS });
+        const subtitleRequest = parseStreamRequest(subtitle.url);
+        const subtitleResult = await FileSystem.downloadAsync(subtitleRequest.url, `${DOWNLOAD_DIR}${name}`, { headers: { ...MEDIA_HEADERS, ...subtitleRequest.headers } });
         subtitleUris.push(subtitleResult.uri);
       }
       const withSubtitles = { ...result, subtitleUris, updatedAt: now() };
