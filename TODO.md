@@ -13,4 +13,4 @@ The APK build failure reported as `remote preparation failed input and archive v
 Fixed by declaring `cinemax-background-download` as an explicit `file:modules/cinemax-background-download` dependency and updating `pnpm-lock.yaml`. Post-fix evidence: Expo autolinking resolves exactly one Cinemax background-download module, clean Android prebuild passes, `pnpm check`, `pnpm lint`, `pnpm build`, and `git diff --check` pass. No Android keystore was created or requested; the local EAS pre-build inspection stopped at the credential path prompt without changing credentials.
 
 
-EAS build hardening: `eas.json` now sets `cli.requireCommit: true`, so the Mobile build service must use the exact accepted Git checkpoint rather than combining a repository snapshot with working-tree input.
+EAS build hardening: removed `cli.requireCommit` because the Mobile build service supplies a prepared remote archive rather than a local Git working tree. The archive was reinstalled with `pnpm install --frozen-lockfile` and completed a clean Android Expo prebuild successfully.
