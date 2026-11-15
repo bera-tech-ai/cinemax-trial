@@ -1,11 +1,12 @@
 import "@/global.css";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { Stack } from "expo-router";
+import { Stack, useSegments } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import "react-native-reanimated";
 import { Platform } from "react-native";
+import * as ScreenOrientation from "expo-screen-orientation";
 import "@/lib/_core/nativewind-pressable";
 import { ThemeProvider } from "@/lib/theme-provider";
 import {
@@ -28,6 +29,7 @@ export const unstable_settings = {
 };
 
 export default function RootLayout() {
+  const segments = useSegments();
   const initialInsets = initialWindowMetrics?.insets ?? DEFAULT_WEB_INSETS;
   const initialFrame = initialWindowMetrics?.frame ?? DEFAULT_WEB_FRAME;
 
@@ -39,6 +41,15 @@ export default function RootLayout() {
     initManusRuntime();
     void configureNotifications();
   }, []);
+
+  useEffect(() => {
+    if (Platform.OS === "web") return;
+    const isPlayerRoute = segments.join("/").split("/").includes("player");
+    const orientation = isPlayerRoute
+      ? ScreenOrientation.OrientationLock.LANDSCAPE
+      : ScreenOrientation.OrientationLock.PORTRAIT_UP;
+    void ScreenOrientation.lockAsync(orientation).catch(() => undefined);
+  }, [segments]);
 
   const handleSafeAreaUpdate = useCallback((metrics: Metrics) => {
     setInsets(metrics.insets);

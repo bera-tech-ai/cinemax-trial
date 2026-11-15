@@ -69,7 +69,7 @@ const config: ExpoConfig = {
       projectId: "5297ad8d-6fc7-4baa-9944-e27c38b68943",
     },
   },
-  orientation: "portrait",
+  orientation: "default",
   icon: "./assets/images/icon.png",
   scheme: env.scheme,
   userInterfaceStyle: "dark",

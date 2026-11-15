@@ -22,19 +22,37 @@ class DownloadCompleteReceiver : BroadcastReceiver() {
 
     val preferences = context.getSharedPreferences(DownloadMetadata.PREFERENCES, Context.MODE_PRIVATE)
     val completionUrl = preferences.getString(DownloadMetadata.completionUrlKey(id), null)
-    if (completionUrl.isNullOrBlank()) return
-
-    val notificationsEnabled = preferences.getBoolean(DownloadMetadata.NOTIFICATIONS_ENABLED, true)
     val title = preferences.getString(DownloadMetadata.titleKey(id), "Cinemax download") ?: "Cinemax download"
-    val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager ?: return
-    val cursor = manager.query(DownloadManager.Query().setFilterById(id))
-    val completed = isSuccessful(cursor)
-    preferences.edit()
+    val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager
+    val status = runCatching {
+      manager?.let { downloadStatus(it.query(DownloadManager.Query().setFilterById(id))) }
+    }.getOrNull()
+    if (status != null && status != DownloadManager.STATUS_SUCCESSFUL && status != DownloadManager.STATUS_FAILED) return
+    val completed = status == DownloadManager.STATUS_SUCCESSFUL
+    val shouldNotify = completed && !completionUrl.isNullOrBlank() &&
+      preferences.getBoolean(DownloadMetadata.NOTIFICATIONS_ENABLED, true) &&
+      preferences.getBoolean(DownloadMetadata.notificationKey(id), true) &&
+      hasNotificationPermission(context)
+
+    if (shouldNotify) {
+      runCatching { postCompletionNotification(context, id, title, completionUrl!!) }
+    }
+
+    val wasActive = preferences.getLong(DownloadMetadata.ACTIVE_QUEUE_DOWNLOAD_ID, -1L) == id
+    val edit = preferences.edit()
       .remove(DownloadMetadata.completionUrlKey(id))
       .remove(DownloadMetadata.titleKey(id))
-      .apply()
-    if (!completed || !notificationsEnabled || !hasNotificationPermission(context)) return
+      .remove(DownloadMetadata.notificationKey(id))
+    if (wasActive) edit.remove(DownloadMetadata.ACTIVE_QUEUE_DOWNLOAD_ID)
+    edit.commit()
 
+    // Subtitle queue items intentionally have no completion URL, but still advance the queue.
+    // The system broadcast is terminal even if the DownloadManager row was already removed;
+    // in that case, release a matching queue slot without claiming the transfer succeeded.
+    if (wasActive) DownloadQueue.startNext(context)
+  }
+
+  private fun postCompletionNotification(context: Context, id: Long, title: String, completionUrl: String) {
     val notifications = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
       notifications.createNotificationChannel(
@@ -64,15 +82,15 @@ class DownloadCompleteReceiver : BroadcastReceiver() {
       .setContentIntent(pendingIntent)
       .setAutoCancel(true)
       .build()
-    runCatching { notifications.notify(id.toInt(), notification) }
+    notifications.notify(id.toInt(), notification)
   }
 
-  private fun isSuccessful(cursor: Cursor?): Boolean {
-    if (cursor == null) return false
+  private fun downloadStatus(cursor: Cursor?): Int? {
+    if (cursor == null) return null
     return cursor.use {
-      if (!it.moveToFirst()) return@use false
+      if (!it.moveToFirst()) return@use null
       val statusIndex = it.getColumnIndex(DownloadManager.COLUMN_STATUS)
-      statusIndex >= 0 && it.getInt(statusIndex) == DownloadManager.STATUS_SUCCESSFUL
+      if (statusIndex < 0) null else it.getInt(statusIndex)
     }
   }
 

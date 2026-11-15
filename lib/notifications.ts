@@ -8,7 +8,6 @@ let configured = false;
 
 export async function configureNotifications(): Promise<void> {
   if (configured || Platform.OS === "web") return;
-  configured = true;
   Notifications.setNotificationHandler({
     handleNotification: async () => ({
       shouldShowBanner: true,
@@ -32,6 +31,7 @@ export async function configureNotifications(): Promise<void> {
       lightColor: "#FF151B",
     });
   }
+  configured = true;
 }
 
 export async function requestNotificationPermission(): Promise<boolean> {
@@ -39,6 +39,7 @@ export async function requestNotificationPermission(): Promise<boolean> {
   await configureNotifications();
   const current = await Notifications.getPermissionsAsync();
   if (current.granted) return true;
+  if (current.canAskAgain === false) return false;
   const requested = await Notifications.requestPermissionsAsync();
   return requested.granted;
 }
