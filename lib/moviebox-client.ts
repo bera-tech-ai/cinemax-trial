@@ -1,0 +1,86 @@
+import { useQuery } from "@tanstack/react-query";
+import type { UseQueryOptions } from "@tanstack/react-query";
+
+import { getApiBaseUrl } from "@/constants/oauth";
+import * as direct from "@/lib/moviebox-direct";
+import { createTRPCClient } from "@/lib/trpc";
+import type { MovieDetail, MovieHome, MoviePlayback, MovieTitle } from "@shared/moviebox";
+
+/**
+ * Movie catalog facade: direct-to-provider first (lib/moviebox-direct), with
+ * an automatic fallback to the Cinemax server (tRPC) whenever a direct call
+ * fails and a server URL is configured. Errors are always branded "Cinemax".
+ */
+
+type Options<TData> = Omit<UseQueryOptions<TData, Error>, "queryKey" | "queryFn">;
+
+function brandError(error: unknown): Error {
+  const message = error instanceof Error ? error.message : "Something went wrong. Please try again.";
+  return new Error(message.replace(/moviebox/gi, "Cinemax"));
+}
+
+type ServerClient = ReturnType<typeof createTRPCClient>;
+let cachedClient: ServerClient | null = null;
+
+function server(): ServerClient {
+  if (!cachedClient) cachedClient = createTRPCClient();
+  return cachedClient;
+}
+
+async function withFallback<T>(directCall: () => Promise<T>, serverCall: (client: ServerClient) => Promise<T>): Promise<T> {
+  try {
+    return await directCall();
+  } catch (directError) {
+    if (!getApiBaseUrl()) throw brandError(directError);
+    try {
+      return await serverCall(server());
+    } catch (serverError) {
+      throw brandError(serverError);
+    }
+  }
+}
+
+export function useMovieHome(options?: Options<MovieHome>) {
+  return useQuery<MovieHome, Error>({
+    queryKey: ["cinemax", "home"],
+    queryFn: () => withFallback(() => direct.home(), (client) => client.moviebox.home.query()),
+    ...options,
+  });
+}
+
+export function useMovieSearch(input: { keyword: string; page: number; perPage: number }, options?: Options<MovieTitle[]>) {
+  return useQuery<MovieTitle[], Error>({
+    queryKey: ["cinemax", "search", input.keyword, input.page, input.perPage],
+    queryFn: () => withFallback(
+      () => direct.search(input.keyword, input.page, input.perPage),
+      (client) => client.moviebox.search.query(input),
+    ),
+    ...options,
+  });
+}
+
+export function useMovieDetail(input: { subjectId: string }, options?: Options<MovieDetail>) {
+  return useQuery<MovieDetail, Error>({
+    queryKey: ["cinemax", "detail", input.subjectId],
+    queryFn: () => withFallback(
+      () => direct.detail(input.subjectId),
+      (client) => client.moviebox.detail.query(input),
+    ),
+    ...options,
+  });
+}
+
+export function useMoviePlayback(input: { subjectId: string; detailPath: string; season: number; episode: number }, options?: Options<MoviePlayback>) {
+  return useQuery<MoviePlayback, Error>({
+    queryKey: ["cinemax", "playback", input.subjectId, input.detailPath, input.season, input.episode],
+    queryFn: () => fetchMoviePlayback(input),
+    ...options,
+  });
+}
+
+export function fetchMoviePlayback(input: { subjectId: string; detailPath: string; season: number; episode: number }): Promise<MoviePlayback> {
+  return withFallback(
+    () => direct.playback(input.subjectId, input.detailPath, input.season, input.episode),
+    (client) => client.moviebox.playback.query(input),
+  );
+}

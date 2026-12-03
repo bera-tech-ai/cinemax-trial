@@ -9,7 +9,7 @@ import { CINEMAX, Icon, ScreenShell } from "@/components/cinemax";
 import { getApiBaseUrl } from "@/constants/oauth";
 import { listHistory, resumePosition, saveProgress } from "@/lib/library";
 import type { HistoryItem } from "@/lib/library";
-import { trpc } from "@/lib/trpc";
+import { useMoviePlayback } from "@/lib/moviebox-client";
 import type { MovieStream, MovieSubtitle } from "@shared/moviebox";
 
 const PLAYER_REFERER = "https://123movienow.cc/";
@@ -95,7 +95,7 @@ export default function PlayerScreen() {
   const directRaw = String(url ?? "");
   const routeOptions = String(streamOptions ?? "");
   const isLive = String(live ?? "0") === "1";
-  const playback = trpc.moviebox.playback.useQuery({ subjectId: id, detailPath: String(detailPath ?? ""), season: seasonNumber, episode: episodeNumber }, { enabled: Boolean(id) && !directRaw, retry: 2, staleTime: 0, refetchOnMount: "always" });
+  const playback = useMoviePlayback({ subjectId: id, detailPath: String(detailPath ?? ""), season: seasonNumber, episode: episodeNumber }, { enabled: Boolean(id) && !directRaw, retry: 2, staleTime: 0, refetchOnMount: "always" });
   const streams: MovieStream[] = useMemo(() => playback.data?.streams ?? [], [playback.data?.streams]);
   const preferredStream = useMemo(() => streams.reduce((best: { index: number; distance: number } | null, stream: MovieStream, index: number) => { const distance = stream.resolution > 0 ? Math.abs(stream.resolution - 720) : 10000; return !best || distance < best.distance ? { index, distance } : best; }, null as { index: number; distance: number } | null), [streams]);
   const subtitleList: MovieSubtitle[] = useMemo(() => playback.data?.subtitles ?? [], [playback.data?.subtitles]);
@@ -531,7 +531,7 @@ export default function PlayerScreen() {
       ) : playback.isError ? (
         <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 24 }}>
           <Text style={{ color: CINEMAX.white, fontSize: 17, fontWeight: "800", textAlign: "center" }}>No video is available for this title.</Text>
-          <Text style={{ color: CINEMAX.muted, textAlign: "center", marginTop: 8 }}>MovieBox did not return a playable stream. Try a lower quality or retry later.</Text>
+          <Text style={{ color: CINEMAX.muted, textAlign: "center", marginTop: 8 }}>Cinemax did not return a playable stream. Try a lower quality or retry later.</Text>
           <Pressable onPress={() => void playback.refetch()} style={{ marginTop: 18, paddingHorizontal: 18, paddingVertical: 10, borderRadius: 20, backgroundColor: CINEMAX.red }}>
             <Text style={{ color: CINEMAX.white, fontWeight: "800" }}>Retry</Text>
           </Pressable>

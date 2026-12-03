@@ -45,7 +45,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create ui-v1 android/app/build/outputs/apk/release/app-release.apk \
-            --title "Cinemax — MovieBox-style player + series folder downloads" \
-            --notes "UI-only overhaul: sliding MovieBox-style player controls (tap to show/hide, double-tap seek, brightness/volume swipes, Quality/Speed/Subtitles panels, fullscreen rotation + lock) and a redesigned Downloads screen (storage bar, one folder per series, Delete All). Backend, APIs and download engine untouched." \
-          || gh release upload ui-v1 android/app/build/outputs/apk/release/app-release.apk --clobber
+          gh release create ui-v2 android/app/build/outputs/apk/release/app-release.apk \
+            --title "Cinemax — direct catalog (no server needed) + new player & downloads UI" \
+            --notes "The app now fetches the movie catalog directly from the provider (home, trending, search, detail, playback, subtitles) with automatic fallback to the Cinemax server when a server URL is configured — no Manus URL required for movies. All errors are branded Cinemax. Includes the MovieBox-style sliding player and the series-folder Downloads redesign." \
+          || gh release upload ui-v2 android/app/build/outputs/apk/release/app-release.apk --clobber

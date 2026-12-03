@@ -14,11 +14,11 @@ import {
   posterImages,
 } from "@/components/cinemax";
 import { titleToHero, titleToPoster } from "@/lib/moviebox";
-import { trpc } from "@/lib/trpc";
+import { useMovieHome } from "@/lib/moviebox-client";
 
 export default function HomeScreen() {
   const router = useRouter();
-  const homeQuery = trpc.moviebox.home.useQuery(undefined, { staleTime: 5 * 60 * 1000 });
+  const homeQuery = useMovieHome({ staleTime: 5 * 60 * 1000 });
   const openMovies = () => router.push("/movies" as Href);
   const openGenre = (genre: string) => router.push({ pathname: "/movies", params: { genre } });
   const openTitle = (item: { id?: string }) => item.id && router.push({ pathname: "/movie/[id]", params: { id: item.id } });
@@ -32,7 +32,7 @@ export default function HomeScreen() {
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 30 }}>
         <Hero title={hero.title} subtitle={hero.subtitle} image={hero.image || posterImages[1]} onPress={() => heroTitle && openTitle({ id: heroTitle.id })} />
         {homeQuery.isLoading ? <View style={{ paddingTop: 18 }}><ActivityIndicator color={CINEMAX.red} /></View> : null}
-        {homeQuery.isError ? <View style={{ margin: 16, padding: 14, borderRadius: 16, backgroundColor: "#2A0A0C" }}><Text style={{ color: CINEMAX.white, fontWeight: "800" }}>MovieBox is temporarily unavailable.</Text><Text style={{ color: "#FFB8BA", fontSize: 12, marginTop: 5 }}>Pull to refresh or try again shortly.</Text></View> : null}
+        {homeQuery.isError ? <View style={{ margin: 16, padding: 14, borderRadius: 16, backgroundColor: "#2A0A0C" }}><Text style={{ color: CINEMAX.white, fontWeight: "800" }}>Cinemax is temporarily unavailable.</Text><Text style={{ color: "#FFB8BA", fontSize: 12, marginTop: 5 }}>Pull to refresh or try again shortly.</Text></View> : null}
         <SectionHeader title="Browse by genre" action="" />
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 14, paddingHorizontal: 16 }}>
           <View style={{ width: 78 }}><CategoryTile label="Action" icon="local-fire-department" onPress={() => openGenre("Action")} /></View>
@@ -48,11 +48,11 @@ export default function HomeScreen() {
           <View style={{ width: 78 }}><CategoryTile label="Fantasy" icon="auto-awesome" color="#673AB7" onPress={() => openGenre("Fantasy")} /></View>
         </ScrollView>
         {sections.map((section) => { const items = section.items.map(titleToPoster); return <View key={section.title} style={{ marginTop: 4 }}><SectionHeader title={section.title} action="See all" onPress={openMovies} /><PosterRail items={items} onPress={openTitle} /></View>; })}
-        {!homeQuery.isLoading && !homeQuery.data && !homeQuery.isError ? <EmptyState title="No catalog yet" detail="MovieBox did not return any titles." /> : null}
+        {!homeQuery.isLoading && !homeQuery.data && !homeQuery.isError ? <EmptyState title="No catalog yet" detail="Cinemax did not return any titles." /> : null}
         <View style={{ margin: 16, padding: 18, backgroundColor: CINEMAX.surface, borderRadius: 20 }}>
           <Text style={{ color: CINEMAX.red, fontSize: 11, fontWeight: "800", letterSpacing: 1.2 }}>CINEMAX PICKS</Text>
           <Text style={{ color: CINEMAX.white, fontSize: 20, fontWeight: "900", marginTop: 5 }}>Find your next obsession.</Text>
-          <Text style={{ color: CINEMAX.muted, fontSize: 12, marginTop: 6 }}>Live catalog data from the same MovieBox provider used by Movie Room.</Text>
+          <Text style={{ color: CINEMAX.muted, fontSize: 12, marginTop: 6 }}>Live catalog data from the Cinemax library.</Text>
           <View style={{ flexDirection: "row", gap: 8, marginTop: 14 }}>
             <Chip label="Movies" active onPress={openMovies} />
             <Chip label="TV Shows" onPress={() => router.push("/tv-shows" as Href)} />

@@ -7,7 +7,7 @@ import { isDownloadableStream, startEpisodeDownload } from "@/lib/downloads";
 import { titleToPoster } from "@/lib/moviebox";
 import { isFavorite, toggleFavorite } from "@/lib/library";
 import type { MovieDetail } from "@shared/moviebox";
-import { trpc } from "@/lib/trpc";
+import { fetchMoviePlayback, useMovieDetail, useMoviePlayback } from "@/lib/moviebox-client";
 
 function qualityLabel(stream: { label: string; resolution: number; size: number }): string {
   const resolution = stream.resolution ? `${stream.resolution}p` : "";
@@ -24,7 +24,7 @@ function DownloadPanel({ detail, season, episode, onClose }: { detail: MovieDeta
   const [includeExtras, setIncludeExtras] = useState(true);
   const [selectedQuality, setSelectedQuality] = useState<string | null>(null);
   const [status, setStatus] = useState("");
-  const playback = trpc.moviebox.playback.useQuery({ subjectId: detail.id, detailPath: detail.detailPath, season, episode }, { retry: 2, staleTime: 0, refetchOnMount: "always" });
+  const playback = useMoviePlayback({ subjectId: detail.id, detailPath: detail.detailPath, season, episode }, { retry: 2, staleTime: 0, refetchOnMount: "always" });
   const downloadableStreams = playback.data?.streams.filter((stream) => isDownloadableStream(stream)) ?? [];
   const selectedStream = downloadableStreams.find((stream) => stream.id === selectedQuality) ?? downloadableStreams[0] ?? null;
   const episodeName = episodeFor(detail, season, episode).title || `Episode ${episode}`;
@@ -51,8 +51,7 @@ export default function MovieDetailsScreen() {
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id?: string }>();
   const subjectId = String(id ?? "");
-  const detailQuery = trpc.moviebox.detail.useQuery({ subjectId }, { enabled: Boolean(subjectId), staleTime: 5 * 60 * 1000 });
-  const utils = trpc.useUtils();
+  const detailQuery = useMovieDetail({ subjectId }, { enabled: Boolean(subjectId), staleTime: 5 * 60 * 1000 });
   const detail = detailQuery.data;
   const [seasonIndex, setSeasonIndex] = useState(0);
   const [episodeNumber, setEpisodeNumber] = useState(1);
@@ -74,7 +73,7 @@ export default function MovieDetailsScreen() {
     try {
       const orderedEpisodes = [...selectedEpisodes].sort((left, right) => left - right);
       for (const number of orderedEpisodes) {
-        const playback = await utils.moviebox.playback.fetch({ subjectId: detail.id, detailPath: detail.detailPath, season, episode: number });
+        const playback = await fetchMoviePlayback({ subjectId: detail.id, detailPath: detail.detailPath, season, episode: number });
         const stream = playback.streams.find((item) => isDownloadableStream(item));
         if (stream) {
           const item = episodeFor(detail, season, number);
