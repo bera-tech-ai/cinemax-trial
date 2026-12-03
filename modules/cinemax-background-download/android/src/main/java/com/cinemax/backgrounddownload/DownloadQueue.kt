@@ -30,8 +30,8 @@ internal object DownloadQueue {
 
     val startedId = startNext(context)
     if (recordId.isEmpty()) return startedId
-    val mappedId = preferences.getLong(DownloadMetadata.recordIdKey(recordId), -1L)
-    return startedId?.takeIf { it == mappedId }
+    val mappedIdAfterStart = preferences.getLong(DownloadMetadata.recordIdKey(recordId), -1L)
+    return startedId?.takeIf { it == mappedIdAfterStart }
   }
 
   @Synchronized
