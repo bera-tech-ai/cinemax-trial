@@ -1,0 +1,51 @@
+name: Build APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ui/player-downloads-overhaul]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.12.0
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install dependencies
+        run: pnpm install --no-frozen-lockfile
+
+      - name: Generate Android project
+        run: npx expo prebuild --platform android --no-install --clean
+
+      - name: Build release APK
+        working-directory: android
+        run: ./gradlew assembleRelease --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cinemax-apk
+          path: android/app/build/outputs/apk/release/app-release.apk
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create ui-v1 android/app/build/outputs/apk/release/app-release.apk \
+            --title "Cinemax — MovieBox-style player + series folder downloads" \
+            --notes "UI-only overhaul: sliding MovieBox-style player controls (tap to show/hide, double-tap seek, brightness/volume swipes, Quality/Speed/Subtitles panels, fullscreen rotation + lock) and a redesigned Downloads screen (storage bar, one folder per series, Delete All). Backend, APIs and download engine untouched." \
+          || gh release upload ui-v1 android/app/build/outputs/apk/release/app-release.apk --clobber

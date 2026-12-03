@@ -1,6 +1,7 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, AppState, Image, Pressable, ScrollView, Text, View } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
+import * as FileSystem from "expo-file-system/legacy";
 
 import { AppHeader, CINEMAX, EmptyState, Icon, ScreenShell } from "@/components/cinemax";
 import { isBackgroundDownloadSupported } from "@/modules/cinemax-background-download";
@@ -53,12 +54,18 @@ function groupDownloads(items: DownloadRecord[]): DownloadGroup[] {
     .sort((left, right) => right.latestUpdate - left.latestUpdate);
 }
 
+function groupBytes(group: DownloadGroup): number {
+  return group.records.reduce((total, record) => total + (record.downloadedBytes ?? record.totalBytes ?? 0), 0);
+}
+
 export default function DownloadsScreen() {
   const router = useRouter();
   const [items, setItems] = useState<DownloadRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [openFolders, setOpenFolders] = useState<Record<string, boolean>>({});
   const [actionMessage, setActionMessage] = useState("");
+  const [deviceStorage, setDeviceStorage] = useState<{ total: number; free: number } | null>(null);
+  const [confirmDeleteKey, setConfirmDeleteKey] = useState<string | null>(null);
 
   const refresh = useCallback(() => {
     void listDownloads().then(setItems);
@@ -96,6 +103,20 @@ export default function DownloadsScreen() {
     };
   }, []));
 
+  // Device capacity for the storage bar (read-only, presentation only).
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      try {
+        const [total, free] = await Promise.all([FileSystem.getTotalDiskCapacityAsync(), FileSystem.getFreeDiskStorageAsync()]);
+        if (active && Number.isFinite(total) && total > 0) setDeviceStorage({ total, free: Number.isFinite(free) ? free : 0 });
+      } catch {
+        // Capacity is unavailable on some platforms; the screen falls back to a text summary.
+      }
+    })();
+    return () => { active = false; };
+  }, []);
+
   const act = async (action: () => Promise<unknown>, successMessage = "") => {
     setActionMessage("");
     try {
@@ -118,7 +139,7 @@ export default function DownloadsScreen() {
     const status = item.status === "completed"
       ? `Available offline${size > 0 ? ` · ${formatBytes(size)}` : ""}`
       : item.status === "downloading"
-        ? `Downloading ${item.percent}%`
+        ? `Downloading ${item.percent}%${item.totalBytes ? ` · ${formatBytes(item.downloadedBytes ?? 0)} of ${formatBytes(item.totalBytes)}` : ""}`
         : item.status === "paused"
           ? `Paused at ${item.percent}%`
           : item.status === "failed"
@@ -127,12 +148,19 @@ export default function DownloadsScreen() {
     const episodeName = item.episodeTitle?.trim() || (item.season > 0 ? `Episode ${item.episode}` : item.title);
 
     return (
-      <View key={item.id} style={{ marginTop: 10, marginLeft: nested ? 10 : 0, padding: 11, borderRadius: 17, backgroundColor: CINEMAX.surface, flexDirection: "row", gap: 11 }}>
-        <Image source={{ uri: item.cover }} style={{ width: 68, height: 68, borderRadius: 12, backgroundColor: CINEMAX.surfaceRaised }} />
+      <View key={item.id} style={{ marginTop: 10, marginLeft: nested ? 10 : 0, padding: 10, borderRadius: 16, backgroundColor: nested ? CINEMAX.surfaceRaised : CINEMAX.surface, flexDirection: "row", gap: 11 }}>
+        <Image source={{ uri: item.cover }} style={{ width: 56, height: 76, borderRadius: 10, backgroundColor: CINEMAX.surfaceRaised }} />
         <View style={{ flex: 1 }}>
-          <Text style={{ color: CINEMAX.white, fontWeight: "800" }} numberOfLines={1}>{episodeName}</Text>
-          <Text style={{ color: CINEMAX.muted, fontSize: 11, marginTop: 4 }}>{episode} · {item.quality} · {item.includeExtras ? "Subtitles included" : "Video only"}</Text>
-          <Text style={{ color: item.status === "completed" ? CINEMAX.green : item.status === "failed" ? CINEMAX.red : CINEMAX.muted, fontSize: 11, fontWeight: "800", marginTop: 6 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
+            {item.season > 0 ? (
+              <View style={{ backgroundColor: CINEMAX.red, borderRadius: 6, paddingHorizontal: 6, paddingVertical: 2 }}>
+                <Text style={{ color: CINEMAX.white, fontSize: 9, fontWeight: "900" }}>{episode}</Text>
+              </View>
+            ) : null}
+            <Text style={{ color: CINEMAX.white, fontSize: 13, fontWeight: "800", flex: 1 }} numberOfLines={1}>{episodeName}</Text>
+          </View>
+          <Text style={{ color: CINEMAX.muted, fontSize: 11, marginTop: 4 }}>{item.season > 0 ? `${item.title} · ` : ""}{item.quality} · {item.includeExtras ? "Subtitles included" : "Video only"}</Text>
+          <Text style={{ color: item.status === "completed" ? CINEMAX.green : item.status === "failed" ? CINEMAX.red : CINEMAX.muted, fontSize: 11, fontWeight: "800", marginTop: 5 }}>
             {status}
           </Text>
           {item.status !== "completed" ? (
@@ -140,32 +168,37 @@ export default function DownloadsScreen() {
               <View style={{ width: `${Math.max(0, Math.min(100, item.percent))}%`, height: 4, backgroundColor: CINEMAX.red }} />
             </View>
           ) : null}
-          <View style={{ flexDirection: "row", gap: 8, marginTop: 8 }}>
+          <View style={{ flexDirection: "row", gap: 8, marginTop: 9, alignItems: "center" }}>
             {item.status === "completed" && item.localUri ? (
               <Pressable
                 onPress={() => router.push({ pathname: "/player", params: { url: item.localUri, title: episodeName, subjectId: item.subjectId, season: String(item.season), episode: String(item.episode), live: "0" } })}
-                style={{ paddingHorizontal: 10, paddingVertical: 6, borderRadius: 14, backgroundColor: CINEMAX.red }}
+                style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 11, paddingVertical: 6, borderRadius: 14, backgroundColor: CINEMAX.red }}
               >
+                <Icon name="play-arrow" size={14} color={CINEMAX.white} />
                 <Text style={{ color: CINEMAX.white, fontSize: 11, fontWeight: "800" }}>Play offline</Text>
               </Pressable>
             ) : null}
             {item.status === "downloading" && !item.nativeDownloadId ? (
-              <Pressable onPress={() => void act(() => pauseDownload(item.id), "Download paused.")} style={{ paddingHorizontal: 10, paddingVertical: 6, borderRadius: 14, backgroundColor: CINEMAX.surfaceRaised }}>
+              <Pressable onPress={() => void act(() => pauseDownload(item.id), "Download paused.")} style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 11, paddingVertical: 6, borderRadius: 14, backgroundColor: CINEMAX.surfaceRaised }}>
+                <Icon name="pause" size={14} color={CINEMAX.white} />
                 <Text style={{ color: CINEMAX.white, fontSize: 11, fontWeight: "800" }}>Pause</Text>
               </Pressable>
             ) : null}
             {(item.status === "paused" || (item.status === "queued" && !item.nativeDownloadId && !isBackgroundDownloadSupported())) ? (
-              <Pressable onPress={() => void act(() => resumeDownload(item.id), "Download restarted and added to the queue.")} style={{ paddingHorizontal: 10, paddingVertical: 6, borderRadius: 14, backgroundColor: CINEMAX.red }}>
+              <Pressable onPress={() => void act(() => resumeDownload(item.id), "Download restarted and added to the queue.")} style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 11, paddingVertical: 6, borderRadius: 14, backgroundColor: CINEMAX.red }}>
+                <Icon name="play-arrow" size={14} color={CINEMAX.white} />
                 <Text style={{ color: CINEMAX.white, fontSize: 11, fontWeight: "800" }}>Resume</Text>
               </Pressable>
             ) : null}
             {item.status === "failed" ? (
-              <Pressable onPress={() => void act(() => retryDownload(item.id), "Download retry queued.")} style={{ paddingHorizontal: 10, paddingVertical: 6, borderRadius: 14, backgroundColor: CINEMAX.red }}>
+              <Pressable onPress={() => void act(() => retryDownload(item.id), "Download retry queued.")} style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 11, paddingVertical: 6, borderRadius: 14, backgroundColor: CINEMAX.red }}>
+                <Icon name="refresh" size={14} color={CINEMAX.white} />
                 <Text style={{ color: CINEMAX.white, fontSize: 11, fontWeight: "800" }}>Retry</Text>
               </Pressable>
             ) : null}
-            <Pressable onPress={() => void act(() => removeDownload(item.id), "Download removed.")} style={{ paddingHorizontal: 10, paddingVertical: 6, borderRadius: 14, backgroundColor: CINEMAX.surfaceRaised }}>
-              <Icon name="delete-outline" size={15} color={CINEMAX.muted} />
+            <View style={{ flex: 1 }} />
+            <Pressable onPress={() => void act(() => removeDownload(item.id), "Download removed.")} hitSlop={8} style={{ width: 30, height: 30, borderRadius: 15, alignItems: "center", justifyContent: "center", backgroundColor: CINEMAX.surfaceRaised }}>
+              <Icon name="delete-outline" size={16} color={CINEMAX.muted} />
             </Pressable>
           </View>
         </View>
@@ -178,25 +211,57 @@ export default function DownloadsScreen() {
     const isOpen = Boolean(openFolders[group.key]);
     const seasons = [...new Set(group.records.map((record) => record.season))].sort((left, right) => left - right);
     const downloaded = group.records.filter((record) => record.status === "completed").length;
+    const allDownloaded = downloaded === group.records.length;
+    const totalSize = groupBytes(group);
+    const confirming = confirmDeleteKey === group.key;
     return (
       <View key={group.key} style={{ marginTop: 12, borderRadius: 18, backgroundColor: CINEMAX.surface, overflow: "hidden" }}>
-        <Pressable onPress={() => setOpenFolders((current) => ({ ...current, [group.key]: !current[group.key] }))} style={{ minHeight: 88, padding: 12, flexDirection: "row", alignItems: "center", gap: 12 }}>
-          <Image source={{ uri: group.cover }} style={{ width: 60, height: 60, borderRadius: 12, backgroundColor: CINEMAX.surfaceRaised }} />
+        <Pressable onPress={() => setOpenFolders((current) => ({ ...current, [group.key]: !current[group.key] }))} style={{ minHeight: 96, padding: 12, flexDirection: "row", alignItems: "center", gap: 12 }}>
+          <Image source={{ uri: group.cover }} style={{ width: 54, height: 76, borderRadius: 10, backgroundColor: CINEMAX.surfaceRaised }} />
           <View style={{ flex: 1 }}>
             <Text style={{ color: CINEMAX.white, fontSize: 15, fontWeight: "900" }} numberOfLines={1}>{group.title}</Text>
-            <Text style={{ color: CINEMAX.muted, fontSize: 11, marginTop: 5 }}>{group.records.length} episode{group.records.length === 1 ? "" : "s"} · {seasons.length} season{seasons.length === 1 ? "" : "s"}</Text>
-            <Text style={{ color: CINEMAX.green, fontSize: 11, fontWeight: "800", marginTop: 3 }}>{downloaded} downloaded · {group.records.length - downloaded} remaining</Text>
+            <Text style={{ color: CINEMAX.muted, fontSize: 11, marginTop: 4 }}>
+              {seasons.map((season) => `Season ${season}`).join(" · ")} · {group.records.length} episode{group.records.length === 1 ? "" : "s"}{totalSize > 0 ? ` · ${formatBytes(totalSize)}` : ""}
+            </Text>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 5, marginTop: 5 }}>
+              {allDownloaded ? <Icon name="check-circle" size={13} color={CINEMAX.green} /> : null}
+              <Text style={{ color: allDownloaded ? CINEMAX.green : CINEMAX.muted, fontSize: 11, fontWeight: "800" }}>
+                {downloaded} of {group.records.length} downloaded{allDownloaded ? "" : ` · ${group.records.length - downloaded} remaining`}
+              </Text>
+            </View>
+            {!allDownloaded ? (
+              <View style={{ height: 4, borderRadius: 3, backgroundColor: CINEMAX.border, marginTop: 7, overflow: "hidden" }}>
+                <View style={{ width: `${group.records.length ? (downloaded / group.records.length) * 100 : 0}%`, height: 4, backgroundColor: CINEMAX.red }} />
+              </View>
+            ) : null}
           </View>
-          <Icon name={isOpen ? "folder-open" : "folder"} size={22} color={CINEMAX.red} />
+          <View style={{ width: 40, height: 40, borderRadius: 13, backgroundColor: "#2A0A0C", alignItems: "center", justifyContent: "center" }}>
+            <Icon name={isOpen ? "folder-open" : "folder"} size={20} color={CINEMAX.red} />
+          </View>
           <Icon name={isOpen ? "expand-less" : "expand-more"} size={22} color={CINEMAX.muted} />
         </Pressable>
         {isOpen ? (
-          <View style={{ paddingHorizontal: 10, paddingBottom: 10 }}>
+          <View style={{ paddingHorizontal: 10, paddingBottom: 12 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 4, paddingTop: 2 }}>
+              <Text style={{ flex: 1, color: CINEMAX.muted, fontSize: 11, fontWeight: "700" }}>{formatBytes(totalSize)} total</Text>
+              <Pressable
+                onPress={() => {
+                  if (!confirming) { setConfirmDeleteKey(group.key); return; }
+                  setConfirmDeleteKey(null);
+                  setOpenFolders((current) => ({ ...current, [group.key]: false }));
+                  void act(async () => { for (const record of group.records) await removeDownload(record.id); }, "Series removed from downloads.");
+                }}
+                hitSlop={8}
+                style={{ paddingHorizontal: 10, paddingVertical: 6, borderRadius: 12, backgroundColor: confirming ? CINEMAX.red : CINEMAX.surfaceRaised }}
+              >
+                <Text style={{ color: confirming ? CINEMAX.white : CINEMAX.red, fontSize: 11, fontWeight: "800" }}>{confirming ? "Tap again to delete all" : "Delete all"}</Text>
+              </Pressable>
+            </View>
             {seasons.map((season) => {
               const episodes = group.records.filter((record) => record.season === season);
               return (
                 <View key={`${group.key}-season-${season}`}>
-                  <View style={{ marginTop: 7, paddingHorizontal: 4, paddingVertical: 8, flexDirection: "row", alignItems: "center" }}>
+                  <View style={{ marginTop: 9, paddingHorizontal: 4, paddingVertical: 6, flexDirection: "row", alignItems: "center" }}>
                     <Text style={{ flex: 1, color: CINEMAX.white, fontSize: 12, fontWeight: "900" }}>SEASON {season}</Text>
                     <Text style={{ color: CINEMAX.muted, fontSize: 10, fontWeight: "800" }}>{episodes.length} EPISODE{episodes.length === 1 ? "" : "S"}</Text>
                   </View>
@@ -210,18 +275,36 @@ export default function DownloadsScreen() {
     );
   };
 
+  const usedFraction = deviceStorage ? Math.min(1, storageUsed / deviceStorage.total) : 0;
+
   return (
     <ScreenShell>
       <AppHeader title="Downloads" showBack />
       <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 30 }}>
-        <Text style={{ color: CINEMAX.muted, fontSize: 13, marginTop: 10, lineHeight: 19 }}>
-          Series episodes are queued one at a time in season and episode order. Android keeps the active transfer running through DownloadManager when you close Cinemax; completed files play here offline.
+        <View style={{ marginTop: 12, padding: 14, borderRadius: 18, backgroundColor: CINEMAX.surface }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+            <Icon name="storage" size={18} color={CINEMAX.red} />
+            <Text style={{ color: CINEMAX.white, fontSize: 13, fontWeight: "900", flex: 1 }}>Device storage</Text>
+            {deviceStorage ? <Text style={{ color: CINEMAX.muted, fontSize: 11, fontWeight: "700" }}>{formatBytes(deviceStorage.free)} free</Text> : null}
+          </View>
+          {deviceStorage ? (
+            <>
+              <View style={{ height: 6, borderRadius: 4, backgroundColor: CINEMAX.border, marginTop: 11, overflow: "hidden" }}>
+                <View style={{ width: `${Math.max(usedFraction * 100, storageUsed > 0 ? 1.5 : 0)}%`, height: 6, backgroundColor: CINEMAX.red }} />
+              </View>
+              <Text style={{ color: CINEMAX.muted, fontSize: 11, marginTop: 8 }}>
+                Cinemax downloads are using {formatBytes(storageUsed)} of {formatBytes(deviceStorage.total)}.
+              </Text>
+            </>
+          ) : (
+            <Text style={{ color: CINEMAX.muted, fontSize: 11, marginTop: 8 }}>
+              {storageUsed > 0 ? `Cinemax downloads are using ${formatBytes(storageUsed)} of device storage.` : "Nothing downloaded yet."}
+            </Text>
+          )}
+        </View>
+        <Text style={{ color: CINEMAX.muted, fontSize: 12, marginTop: 12, lineHeight: 18 }}>
+          Series live in one folder per show, episodes in season order. Android keeps the active transfer running when you close Cinemax; finished episodes play here offline.
         </Text>
-        {storageUsed > 0 ? (
-          <Text style={{ color: CINEMAX.white, fontSize: 12, fontWeight: "800", marginTop: 10 }}>
-            Cinemax downloads are using {formatBytes(storageUsed)} of device storage.
-          </Text>
-        ) : null}
         {actionMessage ? <Text accessibilityLiveRegion="polite" style={{ color: CINEMAX.muted, fontSize: 12, marginTop: 10 }}>{actionMessage}</Text> : null}
         {loading ? <ActivityIndicator color={CINEMAX.red} style={{ marginTop: 30 }} /> : null}
         {!loading && !items.length ? <EmptyState icon="download" title="No downloads yet" detail="Choose a movie or episode, select a quality, and save it here for offline viewing." /> : null}
