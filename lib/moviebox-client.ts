@@ -7,9 +7,10 @@ import { createTRPCClient } from "@/lib/trpc";
 import type { MovieDetail, MovieHome, MoviePlayback, MovieTitle } from "@shared/moviebox";
 
 /**
- * Movie catalog facade: direct-to-provider first (lib/moviebox-direct), with
- * an automatic fallback to the Cinemax server (tRPC) whenever a direct call
- * fails and a server URL is configured. Errors are always branded "Cinemax".
+ * Movie catalog facade: when a server URL is configured the Cinemax server
+ * (tRPC) is the primary source — the proven path the original app used — with
+ * direct-to-provider fetching (lib/moviebox-direct) as backup. Without a
+ * server URL, direct fetching is the only source. Errors say "Cinemax".
  */
 
 type Options<TData> = Omit<UseQueryOptions<TData, Error>, "queryKey" | "queryFn">;
@@ -28,15 +29,23 @@ function server(): ServerClient {
 }
 
 async function withFallback<T>(directCall: () => Promise<T>, serverCall: (client: ServerClient) => Promise<T>): Promise<T> {
-  try {
-    return await directCall();
-  } catch (directError) {
-    if (!getApiBaseUrl()) throw brandError(directError);
+  // When a server URL is configured, the server is the primary source — it is
+  // the proven path the original app used. Direct fetching is the backup.
+  if (getApiBaseUrl()) {
     try {
       return await serverCall(server());
     } catch (serverError) {
-      throw brandError(serverError);
+      try {
+        return await directCall();
+      } catch {
+        throw brandError(serverError);
+      }
     }
+  }
+  try {
+    return await directCall();
+  } catch (directError) {
+    throw brandError(directError);
   }
 }
 
