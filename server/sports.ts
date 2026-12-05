@@ -16,11 +16,11 @@ function number(value: unknown): number { const parsed = Number(value); return N
 function epoch(value: unknown): number { const parsed = number(value); return parsed > 0 && parsed < 100000000000 ? parsed * 1000 : parsed; }
 function query(path: string, params: Record<string, string | number | undefined> = {}): string { const url = new URL(path, API); for (const [key, value] of Object.entries(params)) if (value !== undefined) url.searchParams.set(key, String(value)); return url.toString(); }
 
-async function request(url: string, init: RequestInit = {}, attempts = 3): Promise<Response> {
+async function request(url: string, init: RequestInit = {}, attempts = 3, timeoutMs = 30_000): Promise<Response> {
   let last: unknown;
   for (let attempt = 0; attempt <= attempts; attempt += 1) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 30_000);
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const response = await fetch(url, { ...init, signal: controller.signal });
       if (![408, 429, 500, 502, 503, 504].includes(response.status) || attempt === attempts) return response;
@@ -94,6 +94,8 @@ function sportChannel(value: unknown): SportChannel | null {
     tokenApi: text(item.tokenApi),
     tag: text(item.linkTag) || text(item.tag),
     colorHex: text(item.colorHex),
+    drm: url.endsWith(".mpd"),
+    alive: null,
   };
 }
 function match(value: unknown): SportMatch | null { const item = value && typeof value === "object" ? value as Record<string, unknown> : {}; const id = text(item.id); if (!id) return null; const startTime = epoch(item.startTime); let endTime = epoch(item.endTime); if (!endTime && startTime) endTime = startTime + 10_800_000; const channels = Array.isArray(item.playSource) ? item.playSource.map(sportChannel).filter((item): item is SportChannel => Boolean(item)) : []; const status = text(item.status); const statusLive = text(item.statusLive); const ended = status === "MatchEnded" || (endTime > 0 && Date.now() >= endTime); const live = !ended && (!startTime || Date.now() >= startTime) && (status === "MatchIng" || statusLive === "Living"); return { id, status, statusLive, playType: text(item.playType), playPath: text(item.playPath), league: text(item.league), leagueId: text(item.leagueId), round: text(item.matchRound), season: text(item.season), result: text(item.matchResult), startTime, endTime, team1: team(item.team1), team2: team(item.team2), channels, highlights: clips(item.highlights), replays: clips(item.replay), live, ended, hasLiveVideo: !ended && text(item.playType) === "PlayTypeVideo" && (text(item.playPath).includes(".m3u8") || channels.length > 0) }; }
@@ -102,7 +104,7 @@ function restoreAlphabet(value: string): string { const source = "fFgGjJkKaApPbB
 function decodeFeed(value: string): string { const trimmed = value.trim(); if (trimmed.startsWith("{") || trimmed.startsWith("[")) return trimmed; try { const decipher = crypto.createDecipheriv("aes-128-cbc", AES_KEY, AES_IV); return Buffer.concat([decipher.update(Buffer.from(restoreAlphabet(trimmed), "base64")), decipher.final()]).toString("utf8").trim(); } catch { return trimmed; } }
 function parseEvent(value: unknown, index: number): SportEvent | null { const wrapper = value && typeof value === "object" ? value as Record<string, unknown> : {}; if (wrapper.visible === false) return null; let item: Record<string, unknown> = wrapper; const rawEvent = text(wrapper.event); if (rawEvent.startsWith("{|")) { try { item = JSON.parse(`{${rawEvent.slice(2)}`) as Record<string, unknown>; } catch { /* Try wrapper fields. */ } } else if (rawEvent.startsWith("{")) { try { item = JSON.parse(rawEvent) as Record<string, unknown>; } catch { /* Try wrapper fields. */ } } const startMs = parseEventTime(text(item.date), text(item.time)); const endMs = text(item.end_date) && text(item.end_time) ? parseEventTime(text(item.end_date), text(item.end_time)) : 0; const ended = endMs > 0 && Date.now() >= endMs; return { id: text(item.id) || text(item.eventId) || String(index), category: text(item.category) || "Other", name: text(item.eventName), teamA: text(item.teamAName), teamB: text(item.teamBName), teamAFlag: text(item.teamAFlag), teamBFlag: text(item.teamBFlag), logo: text(item.eventLogo), date: text(item.date), time: text(item.time), endDate: text(item.end_date), endTime: text(item.end_time), links: text(item.links), linkNames: Array.isArray(item.link_names) ? item.link_names.map(text) : [], streamCount: 0, startMs, endMs, live: !ended && startMs > 0 && Date.now() >= startMs && (!endMs || Date.now() < endMs), ended }; }
 function parseEventTime(date: string, time: string): number { if (!date) return 0; const parsed = Date.parse(`${date} ${time || "23:59"} UTC`); return Number.isFinite(parsed) ? parsed : 0; }
-async function streamEvents(): Promise<SportEvent[]> { const response = await request(`${STREAM_HOST}events.txt`, { headers: { accept: "application/json, text/plain, */*", "user-agent": "Movie Room Android" } }); const body = decodeFeed(await response.text()); const parsed = JSON.parse(body) as unknown; const list = Array.isArray(parsed) ? parsed : parsed && typeof parsed === "object" ? ((parsed as Record<string, unknown>).events ?? (parsed as Record<string, unknown>).data ?? (parsed as Record<string, unknown>).items ?? (parsed as Record<string, unknown>).results) : []; const events = Array.isArray(list) ? list.map(parseEvent).filter((item): item is SportEvent => Boolean(item)) : []; await Promise.all(events.map(async (event) => { if (!event.links) return; try { const channels = await eventChannels(event.links); event.streamCount = channels.length; event.linkNames = channels.map((channel) => channel.name); } catch { /* Counts are decorative; the picker refetches. */ } })); return events; }
+async function streamEvents(): Promise<SportEvent[]> { const response = await request(`${STREAM_HOST}events.txt`, { headers: { accept: "application/json, text/plain, */*", "user-agent": "Movie Room Android" } }); const body = decodeFeed(await response.text()); const parsed = JSON.parse(body) as unknown; const list = Array.isArray(parsed) ? parsed : parsed && typeof parsed === "object" ? ((parsed as Record<string, unknown>).events ?? (parsed as Record<string, unknown>).data ?? (parsed as Record<string, unknown>).items ?? (parsed as Record<string, unknown>).results) : []; const events = Array.isArray(list) ? list.map(parseEvent).filter((item): item is SportEvent => Boolean(item)) : []; await Promise.all(events.map(async (event) => { if (!event.links) return; try { const channels = await eventChannels(event.links, false); const playable = channels.filter((channel) => !channel.drm); event.streamCount = playable.length; event.linkNames = playable.map((channel) => channel.name); } catch { /* Counts are decorative; the picker refetches. */ } })); return events; }
 
 export async function sportsHome(): Promise<SportsData> { const aggregate = await sportGet("/sport/aggregate-v2", { sportType: "football" }); let highlights = clips(aggregate.highlightList); try { const banner = await sportGet("/sport/highlight-banner", { sportType: "football" }); const seen = new Set(highlights.map((item) => item.id)); highlights = [...highlights, ...clips(banner.bannerList).filter((item) => !seen.has(item.id))]; } catch { /* Banner is optional. */ } const matches = Array.isArray(aggregate.latestMatchList) ? aggregate.latestMatchList.map(match).filter((item): item is SportMatch => Boolean(item)) : []; let events: SportEvent[] = []; try { events = await streamEvents(); } catch { /* The GoalNivo aggregate remains usable without the stream feed. */ } return { events, matches, highlights, replays: clips(aggregate.replayList) }; }
 export async function sportsEvents(): Promise<SportEvent[]> {
@@ -305,4 +307,46 @@ export async function leagueStandings(leagueId: string): Promise<StandingGroup[]
     return { group: text(group.localGroup) || text(group.group) || "Table", rows };
   }).filter((group) => group.rows.length > 0);
 }
-export async function eventChannels(link: string): Promise<SportChannel[]> { if (!link) return []; try { const url = link.startsWith("http") ? link : `${STREAM_HOST}${link.replace(/^\//, "")}`; const response = await request(url, { headers: { accept: "application/json, text/plain, */*", "user-agent": "Movie Room Android" } }); const body = JSON.parse(decodeFeed(await response.text())) as unknown; const list = Array.isArray(body) ? body : body && typeof body === "object" ? ((body as Record<string, unknown>).links ?? (body as Record<string, unknown>).data ?? (body as Record<string, unknown>).items ?? (body as Record<string, unknown>).results) : []; return Array.isArray(list) ? list.map(sportChannel).filter((item): item is SportChannel => Boolean(item)) : []; } catch { return []; } }
+const probeCache = new Map<string, { alive: boolean; at: number }>();
+
+async function probeChannel(channel: SportChannel): Promise<boolean> {
+  const [url, ...suffixes] = channel.url.split("|");
+  const cached = probeCache.get(url);
+  if (cached && Date.now() - cached.at < 180_000) return cached.alive;
+  const headers: Record<string, string> = { "user-agent": "Movie Room Android" };
+  for (const suffix of suffixes) {
+    const index = suffix.indexOf("=");
+    if (index > 0) headers[suffix.slice(0, index)] = suffix.slice(index + 1);
+  }
+  let alive = false;
+  try {
+    const response = await request(url, { headers }, 0, 4_000);
+    if (response.ok) {
+      const body = await response.text();
+      alive = body.includes("#EXTM3U");
+    }
+  } catch { alive = false; }
+  probeCache.set(url, { alive, at: Date.now() });
+  return alive;
+}
+
+export async function eventChannels(link: string, probe = true): Promise<SportChannel[]> {
+  if (!link) return [];
+  try {
+    const url = link.startsWith("http") ? link : `${STREAM_HOST}${link.replace(/^\//, "")}`;
+    const response = await request(url, { headers: { accept: "application/json, text/plain, */*", "user-agent": "Movie Room Android" } });
+    const body = JSON.parse(decodeFeed(await response.text())) as unknown;
+    const list = Array.isArray(body) ? body : body && typeof body === "object" ? ((body as Record<string, unknown>).links ?? (body as Record<string, unknown>).data ?? (body as Record<string, unknown>).items ?? (body as Record<string, unknown>).results) : [];
+    const channels = Array.isArray(list) ? list.map(sportChannel).filter((item): item is SportChannel => Boolean(item)) : [];
+    if (probe) {
+      // Verify the playable (non-DRM) playlists actually answer, then sort
+      // working servers first and DRM-locked ones last, so the app can show
+      // an honest list instead of rows that sit stuck.
+      await Promise.all(channels.map(async (channel) => {
+        if (!channel.drm) channel.alive = await probeChannel(channel);
+      }));
+      channels.sort((a, b) => Number(b.alive === true) - Number(a.alive === true) || Number(a.drm) - Number(b.drm));
+    }
+    return channels;
+  } catch { return []; }
+}

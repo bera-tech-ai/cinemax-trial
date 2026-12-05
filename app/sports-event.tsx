@@ -8,7 +8,9 @@ export default function SportsEventScreen() {
   const router = useRouter();
   const { link, title } = useLocalSearchParams<{ link?: string; title?: string }>();
   const query = trpc.sports.channels.useQuery({ link: String(link ?? "") }, { enabled: Boolean(link) });
-  const channels = query.data ?? [];
+  const allChannels = query.data ?? [];
+  // DRM-locked feeds can never play in the app — don't offer them at all.
+  const channels = allChannels.filter((channel) => !channel.drm);
   return (
     <ScreenShell>
       <AppHeader title={String(title ?? "Sports event")} showBack />
@@ -24,17 +26,21 @@ export default function SportsEventScreen() {
         {query.isLoading ? <ActivityIndicator color={CINEMAX.red} style={{ marginTop: 25 }} /> : null}
         {query.isError ? <Text style={{ color: "#FFB8BA", textAlign: "center", margin: 20 }}>No live channel list is available for this event.</Text> : null}
         {channels.map((channel) => (
-          <Pressable key={`${channel.name}-${channel.url}`} onPress={() => router.push({ pathname: "/player", params: { url: channel.url, title: `${title ?? "Sports event"} · ${channel.name}`, live: "1", eventLink: String(link ?? "") } })} style={({ pressed }) => [{ marginHorizontal: 16, marginTop: 12, padding: 16, borderRadius: 16, backgroundColor: CINEMAX.surface, flexDirection: "row", alignItems: "center", gap: 12 }, pressed && { opacity: 0.72 }]}>
-            <Icon name="format-list-bulleted" size={22} color={CINEMAX.red} />
+          <Pressable key={`${channel.name}-${channel.url}`} disabled={channel.alive === false} onPress={() => router.push({ pathname: "/player", params: { url: channel.url, title: `${title ?? "Sports event"} · ${channel.name}`, live: "1", eventLink: String(link ?? "") } })} style={({ pressed }) => [{ marginHorizontal: 16, marginTop: 12, padding: 16, borderRadius: 16, backgroundColor: CINEMAX.surface, flexDirection: "row", alignItems: "center", gap: 12 }, pressed && { opacity: 0.72 }, channel.alive === false && { opacity: 0.45 }]}>
+            <Icon name="format-list-bulleted" size={22} color={channel.alive === false ? CINEMAX.muted : CINEMAX.red} />
             <Text style={{ color: CINEMAX.white, fontWeight: "800", flex: 1 }}>{channel.name}</Text>
-            {channel.tag ? (
+            {channel.alive === false ? (
+              <View style={{ paddingHorizontal: 9, paddingVertical: 4, borderRadius: 9, backgroundColor: CINEMAX.surfaceRaised }}>
+                <Text style={{ color: CINEMAX.muted, fontSize: 10, fontWeight: "900" }}>NOT RESPONDING</Text>
+              </View>
+            ) : channel.tag ? (
               <View style={{ paddingHorizontal: 9, paddingVertical: 4, borderRadius: 9, backgroundColor: "rgba(255,21,27,0.16)" }}>
                 <Text style={{ color: "#FF6B6F", fontSize: 10, fontWeight: "900" }}>{channel.tag}</Text>
               </View>
             ) : null}
           </Pressable>
         ))}
-        {!query.isLoading && !query.isError && !channels.length ? <EmptyState icon="live-tv" title="No channels available" detail="This event currently has no playable feeds. Streams usually appear close to the start time." /> : null}
+        {!query.isLoading && !query.isError && !channels.length ? <EmptyState icon="live-tv" title="No playable channels" detail={allChannels.length ? "This event only has locked (DRM) feeds right now, which the app cannot play yet." : "This event currently has no playable feeds. Streams usually appear close to the start time."} /> : null}
       </ScrollView>
     </ScreenShell>
   );

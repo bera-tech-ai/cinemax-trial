@@ -108,7 +108,7 @@ export default function PlayerScreen() {
     } catch { return []; }
   }, [servers]);
   const eventChannelsQuery = trpc.sports.channels.useQuery({ link: String(eventLink ?? "") }, { enabled: isLive && Boolean(eventLink) && !passedServers.length });
-  const serverList = useMemo(() => passedServers.length ? passedServers : (eventChannelsQuery.data ?? []).map((channel) => ({ name: channel.name, url: channel.url, tag: channel.tag })), [passedServers, eventChannelsQuery.data]);
+  const serverList = useMemo(() => passedServers.length ? passedServers : (eventChannelsQuery.data ?? []).filter((channel) => !channel.drm && channel.alive !== false).map((channel) => ({ name: channel.name, url: channel.url, tag: channel.tag })), [passedServers, eventChannelsQuery.data]);
   const [serverUrl, setServerUrl] = useState("");
   const playback = useMoviePlayback({ subjectId: id, detailPath: String(detailPath ?? ""), season: seasonNumber, episode: episodeNumber }, { enabled: Boolean(id) && !directRaw, retry: 2, staleTime: 0, refetchOnMount: "always" });
   const streams: MovieStream[] = useMemo(() => playback.data?.streams ?? [], [playback.data?.streams]);
