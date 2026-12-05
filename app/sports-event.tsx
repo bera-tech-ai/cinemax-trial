@@ -24,7 +24,7 @@ export default function SportsEventScreen() {
         {query.isLoading ? <ActivityIndicator color={CINEMAX.red} style={{ marginTop: 25 }} /> : null}
         {query.isError ? <Text style={{ color: "#FFB8BA", textAlign: "center", margin: 20 }}>No live channel list is available for this event.</Text> : null}
         {channels.map((channel) => (
-          <Pressable key={`${channel.name}-${channel.url}`} onPress={() => router.push({ pathname: "/player", params: { url: channel.url, title: `${title ?? "Sports event"} · ${channel.name}`, live: "1" } })} style={({ pressed }) => [{ marginHorizontal: 16, marginTop: 12, padding: 16, borderRadius: 16, backgroundColor: CINEMAX.surface, flexDirection: "row", alignItems: "center", gap: 12 }, pressed && { opacity: 0.72 }]}>
+          <Pressable key={`${channel.name}-${channel.url}`} onPress={() => router.push({ pathname: "/player", params: { url: channel.url, title: `${title ?? "Sports event"} · ${channel.name}`, live: "1", eventLink: String(link ?? "") } })} style={({ pressed }) => [{ marginHorizontal: 16, marginTop: 12, padding: 16, borderRadius: 16, backgroundColor: CINEMAX.surface, flexDirection: "row", alignItems: "center", gap: 12 }, pressed && { opacity: 0.72 }]}>
             <Icon name="format-list-bulleted" size={22} color={CINEMAX.red} />
             <Text style={{ color: CINEMAX.white, fontWeight: "800", flex: 1 }}>{channel.name}</Text>
             {channel.tag ? (

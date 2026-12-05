@@ -54,7 +54,7 @@ export default function MatchCentreScreen() {
   const match = detail.data;
   const leagueId = String(params.leagueId ?? match?.leagueId ?? "");
   const leagueName = String(params.league ?? match?.league ?? "League");
-  const openStream = (url: string, title: string) => url && router.push({ pathname: "/player", params: { url, title, live: "1" } });
+  const openStream = (url: string, title: string, withServers = false) => url && router.push({ pathname: "/player", params: { url, title, live: "1", ...(withServers && match && match.channels.length > 1 ? { servers: JSON.stringify(match.channels.map((channel) => ({ name: channel.name, url: channel.url, tag: channel.tag }))) } : {}) } });
 
   const statPeriod = stats.data?.find((period) => period.label === "Full time") ?? stats.data?.[stats.data.length - 1];
 
@@ -102,7 +102,7 @@ export default function MatchCentreScreen() {
               <>
                 <SectionHeader title="Watch live" action={`${match.channels.length || 1} channel${(match.channels.length || 1) === 1 ? "" : "s"}`} />
                 {(match.channels.length ? match.channels : [{ name: "Live stream", url: match.playPath, scheme: "", api: "", tokenApi: "", tag: "", colorHex: "" }]).map((channel, index) => (
-                  <Pressable key={`${channel.url}-${index}`} onPress={() => openStream(channel.url, `${match.team1.name} v ${match.team2.name}`)} style={({ pressed }) => [{ marginHorizontal: 16, marginBottom: 10, padding: 14, borderRadius: 16, backgroundColor: CINEMAX.surfaceRaised, flexDirection: "row", alignItems: "center", gap: 12 }, pressed && { opacity: 0.72 }]}>
+                  <Pressable key={`${channel.url}-${index}`} onPress={() => openStream(channel.url, `${match.team1.name} v ${match.team2.name}`, true)} style={({ pressed }) => [{ marginHorizontal: 16, marginBottom: 10, padding: 14, borderRadius: 16, backgroundColor: CINEMAX.surfaceRaised, flexDirection: "row", alignItems: "center", gap: 12 }, pressed && { opacity: 0.72 }]}>
                     <View style={{ width: 38, height: 38, borderRadius: 13, backgroundColor: CINEMAX.red, alignItems: "center", justifyContent: "center" }}><Icon name="play-arrow" size={20} color={CINEMAX.onAccent} /></View>
                     <Text style={{ color: CINEMAX.white, fontWeight: "800", flex: 1 }}>{channel.name || `Channel ${index + 1}`}</Text>
                     <Icon name="chevron-right" size={22} color={CINEMAX.muted} />

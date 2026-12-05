@@ -12,6 +12,7 @@ import type { HistoryItem } from "@/lib/library";
 import { listDownloads } from "@/lib/downloads";
 import type { DownloadRecord } from "@/lib/downloads";
 import { useMovieDetail, useMoviePlayback } from "@/lib/moviebox-client";
+import { trpc } from "@/lib/trpc";
 import type { MovieStream, MovieSubtitle } from "@shared/moviebox";
 
 const PLAYER_REFERER = "https://123movienow.cc/";
@@ -19,7 +20,7 @@ const PLAYER_USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (K
 
 type StreamOptions = { referer?: string; origin?: string; cookie?: string; "user-agent"?: string };
 type Cue = { start: number; end: number; text: string };
-type PanelKind = "quality" | "subtitles" | "speed" | null;
+type PanelKind = "quality" | "subtitles" | "speed" | "servers" | null;
 
 const SPEED_OPTIONS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 
@@ -90,13 +91,25 @@ function clamp(value: number, min: number, max: number): number {
 
 export default function PlayerScreen() {
   const router = useRouter();
-  const { subjectId, detailPath, title, season, episode, url, streamOptions, live } = useLocalSearchParams<{ subjectId?: string; detailPath?: string; title?: string; season?: string; episode?: string; url?: string; streamOptions?: string; live?: string }>();
+  const { subjectId, detailPath, title, season, episode, url, streamOptions, live, eventLink, servers } = useLocalSearchParams<{ subjectId?: string; detailPath?: string; title?: string; season?: string; episode?: string; url?: string; streamOptions?: string; live?: string; eventLink?: string; servers?: string }>();
   const id = String(subjectId ?? "");
   const seasonNumber = Number(season ?? 0);
   const episodeNumber = Number(episode ?? 0);
   const directRaw = String(url ?? "");
   const routeOptions = String(streamOptions ?? "");
   const isLive = String(live ?? "0") === "1";
+  // Live server switching: the full channel list for this stream arrives
+  // either as a JSON param (match centre) or is fetched from the event's
+  // channel file (events feed). Switching swaps the URL in place.
+  const passedServers = useMemo(() => {
+    try {
+      const parsedServers = JSON.parse(String(servers ?? "[]")) as { name: string; url: string; tag?: string }[];
+      return Array.isArray(parsedServers) ? parsedServers.filter((item) => item && item.url) : [];
+    } catch { return []; }
+  }, [servers]);
+  const eventChannelsQuery = trpc.sports.channels.useQuery({ link: String(eventLink ?? "") }, { enabled: isLive && Boolean(eventLink) && !passedServers.length });
+  const serverList = useMemo(() => passedServers.length ? passedServers : (eventChannelsQuery.data ?? []).map((channel) => ({ name: channel.name, url: channel.url, tag: channel.tag })), [passedServers, eventChannelsQuery.data]);
+  const [serverUrl, setServerUrl] = useState("");
   const playback = useMoviePlayback({ subjectId: id, detailPath: String(detailPath ?? ""), season: seasonNumber, episode: episodeNumber }, { enabled: Boolean(id) && !directRaw, retry: 2, staleTime: 0, refetchOnMount: "always" });
   const streams: MovieStream[] = useMemo(() => playback.data?.streams ?? [], [playback.data?.streams]);
   const preferredStream = useMemo(() => streams.reduce((best: { index: number; distance: number } | null, stream: MovieStream, index: number) => { const distance = stream.resolution > 0 ? Math.abs(stream.resolution - 720) : 10000; return !best || distance < best.distance ? { index, distance } : best; }, null as { index: number; distance: number } | null), [streams]);
@@ -110,7 +123,7 @@ export default function PlayerScreen() {
   const [playerError, setPlayerError] = useState(false);
   const lastPosition = useRef(0);
   const activeStreamIndex = selectedStream ?? preferredStream?.index ?? 0;
-  const selectedUrl = directRaw || streams[activeStreamIndex]?.url || "";
+  const selectedUrl = (isLive && serverUrl) || directRaw || streams[activeStreamIndex]?.url || "";
   const parsed = useMemo(() => splitStreamOptions(selectedUrl || routeOptions), [selectedUrl, routeOptions]);
   const streamUrl = parsed.url;
   const options = useMemo(() => ({ ...parsed.options, ...splitStreamOptions(routeOptions).options }), [parsed.options, routeOptions]);
@@ -641,6 +654,16 @@ export default function PlayerScreen() {
         const key = item.code || item.language;
         rows.push({ key: item.url, label: item.language, detail: item.code?.toUpperCase(), active: subtitleKey === key, onPress: () => { subtitleTouched.current = true; setSubtitleKey(key); setPanel(null); pokeControls(); } });
       });
+    } else if (panel === "servers") {
+      serverList.forEach((channel) => {
+        rows.push({
+          key: channel.url,
+          label: channel.name,
+          detail: channel.tag || undefined,
+          active: (serverUrl || directRaw) === channel.url,
+          onPress: () => { setPlayerReady(false); setPlayerError(false); setServerUrl(channel.url); setPanel(null); pokeControls(); },
+        });
+      });
     } else if (panel === "speed") {
       SPEED_OPTIONS.forEach((value) => {
         rows.push({
@@ -655,7 +678,7 @@ export default function PlayerScreen() {
       <Animated.View style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, zIndex: 40, opacity: panelAnim }}>
         <Pressable onPress={() => setPanel(null)} style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, backgroundColor: "rgba(0,0,0,0.45)" }} />
         <Animated.View style={{ position: "absolute", left: 0, right: 0, bottom: 0, backgroundColor: "rgba(12,12,12,0.97)", borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingHorizontal: 18, paddingTop: 14, paddingBottom: 22, transform: [{ translateY: panelAnim.interpolate({ inputRange: [0, 1], outputRange: [140, 0] }) }] }}>
-          <Text style={{ color: "#FFFFFF", fontSize: 14, fontWeight: "900", marginBottom: 8 }}>{panel === "quality" ? "Quality" : panel === "subtitles" ? "Subtitles" : "Playback speed"}</Text>
+          <Text style={{ color: "#FFFFFF", fontSize: 14, fontWeight: "900", marginBottom: 8 }}>{panel === "quality" ? "Quality" : panel === "subtitles" ? "Subtitles" : panel === "servers" ? "Servers — tap to switch" : "Playback speed"}</Text>
           {rows.map((row) => (
             <Pressable key={row.key} onPress={row.onPress} style={{ flexDirection: "row", alignItems: "center", paddingVertical: 11, gap: 10 }}>
               <View style={{ flex: 1 }}>
@@ -818,6 +841,12 @@ export default function PlayerScreen() {
                   <Pressable onPress={() => openPanel("subtitles")} style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 9, paddingVertical: 7, borderRadius: 12 }}>
                     <Icon name="closed-caption" size={19} color={subtitleKey ? CINEMAX.red : CINEMAX.white} />
                     <Text style={{ color: "#FFFFFF", fontSize: 11, fontWeight: "800" }}>{selectedSubtitle ? selectedSubtitle.language : "Off"}</Text>
+                  </Pressable>
+                ) : null}
+                {isLive && serverList.length > 1 ? (
+                  <Pressable onPress={() => openPanel("servers")} style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 9, paddingVertical: 7, borderRadius: 12 }}>
+                    <Icon name="dns" size={19} color={CINEMAX.white} />
+                    <Text style={{ color: "#FFFFFF", fontSize: 11, fontWeight: "800" }}>Servers</Text>
                   </Pressable>
                 ) : null}
                 <View style={{ flex: 1 }} />
