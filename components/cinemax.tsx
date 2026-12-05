@@ -1,9 +1,9 @@
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
+import { Image as ExpoImage } from "expo-image";
 import { Href, useRouter } from "expo-router";
 import { PropsWithChildren } from "react";
 import {
-  Image,
-  ImageBackground,
+  FlatList,
   ImageSourcePropType,
   Pressable,
   ScrollView,
@@ -119,10 +119,10 @@ export function Chip({ label, active = false, onPress }: { label: string; active
 }
 
 export function PosterCard({ title, meta, image, width = 116, onPress }: { title: string; meta?: string; image: ImageSourcePropType | string; width?: number; onPress?: () => void }) {
-  const source = typeof image === "string" ? { uri: image } : image;
+  const uri = typeof image === "string" ? image : "";
   return (
     <Pressable onPress={onPress} style={({ pressed }) => [styles.posterCard, { width }, pressed && styles.pressed]}>
-      <Image source={source} style={[styles.posterImage, { width, height: width * 1.42, backgroundColor: CINEMAX.surface }]} />
+      <ExpoImage source={uri ? { uri } : image as never} style={[styles.posterImage, { width, height: width * 1.42, backgroundColor: CINEMAX.surface }]} contentFit="cover" cachePolicy="memory-disk" transition={150} recyclingKey={uri || title} />
       <Text style={[styles.posterTitle, { color: CINEMAX.white }]} numberOfLines={2}>{title}</Text>
       {meta ? <Text style={[styles.posterMeta, { color: CINEMAX.muted }]} numberOfLines={1}>{meta}</Text> : null}
     </Pressable>
@@ -131,17 +131,26 @@ export function PosterCard({ title, meta, image, width = 116, onPress }: { title
 
 export function PosterRail({ items, onPress }: { items: PosterItem[]; onPress?: (item: PosterItem, index: number) => void }) {
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rail}>
-      {items.map((item, index) => (
-        <PosterCard key={`${item.title}-${index}`} title={item.title} meta={item.meta} image={item.image} onPress={() => onPress?.(item, index)} />
-      ))}
-    </ScrollView>
+    <FlatList
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      contentContainerStyle={styles.rail}
+      data={items}
+      keyExtractor={(item, index) => `${item.title}-${index}`}
+      initialNumToRender={6}
+      maxToRenderPerBatch={6}
+      windowSize={5}
+      renderItem={({ item, index }) => (
+        <PosterCard title={item.title} meta={item.meta} image={item.image} onPress={() => onPress?.(item, index)} />
+      )}
+    />
   );
 }
 
 export function Hero({ title, subtitle, image, cta = "Watch now", onPress }: { title: string; subtitle: string; image: string; cta?: string; onPress?: () => void }) {
   return (
-    <ImageBackground source={{ uri: image }} style={styles.hero} imageStyle={styles.heroImage}>
+    <View style={styles.hero}>
+      <ExpoImage source={{ uri: image }} style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }} contentFit="cover" cachePolicy="memory-disk" transition={200} />
       <View style={styles.heroShade} />
       <View style={styles.heroContent}>
         <Text style={styles.heroKicker}>FEATURED TONIGHT</Text>
@@ -152,7 +161,7 @@ export function Hero({ title, subtitle, image, cta = "Watch now", onPress }: { t
           <Text style={styles.primaryButtonText}>{cta}</Text>
         </Pressable>
       </View>
-    </ImageBackground>
+    </View>
   );
 }
 
