@@ -309,17 +309,21 @@ internal object PausableDownloadEngine {
     try {
       while (true) {
         val preferences = preferences(context)
-        val item: JSONObject
-        synchronized(this) {
+        val item: JSONObject? = synchronized(this) {
           val queue = readQueue(preferences)
-          if (queue.length() == 0) break
-          item = queue.optJSONObject(0) ?: break
-          queue.remove(0)
-          preferences.edit()
-            .putString(DownloadMetadata.QUEUE_ITEMS, queue.toString())
-            .putLong(DownloadMetadata.ACTIVE_QUEUE_DOWNLOAD_ID, item.optLong("id", -1L))
-            .commit()
+          val first = if (queue.length() == 0) null else queue.optJSONObject(0)
+          if (first == null) {
+            null
+          } else {
+            queue.remove(0)
+            preferences.edit()
+              .putString(DownloadMetadata.QUEUE_ITEMS, queue.toString())
+              .putLong(DownloadMetadata.ACTIVE_QUEUE_DOWNLOAD_ID, first.optLong("id", -1L))
+              .commit()
+            first
+          }
         }
+        if (item == null) break
         val id = item.optLong("id", -1L)
         if (id <= 0L) continue
         val title = preferences.getString(DownloadMetadata.titleKey(id), null) ?: item.optString("title", "Cinemax download")
@@ -374,6 +378,7 @@ internal object PausableDownloadEngine {
     val headersJson = runCatching { JSONObject(preferences.getString(DownloadMetadata.headersKey(id), "{}")) }.getOrElse { JSONObject() }
 
     var retriedFresh = false
+    var retryRequested = false
     while (true) {
       if (cancelRequests.remove(id)) return Outcome.Cancelled
       if (pauseRequests.remove(id)) return Outcome.Paused
@@ -446,12 +451,17 @@ internal object PausableDownloadEngine {
             // with a Range request instead of failing the whole download.
             if (cancelRequests.remove(id)) return Outcome.Cancelled
             if (pauseRequests.remove(id)) return Outcome.Paused
-            continue
+            retryRequested = true
+            return@use null
           }
           onProgress(file.length(), file.length())
           return Outcome.Completed
         }
-        // Only reached via the 416 retry path (return@use null).
+        // Reached via return@use paths (early-close retry or the 416 retry).
+        if (retryRequested) {
+          retryRequested = false
+          continue
+        }
         if (retriedFresh) {
           retriedFresh = false
           continue
