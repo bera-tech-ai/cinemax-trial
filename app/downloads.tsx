@@ -171,7 +171,7 @@ export default function DownloadsScreen() {
           <View style={{ flexDirection: "row", gap: 8, marginTop: 9, alignItems: "center" }}>
             {item.status === "completed" && item.localUri ? (
               <Pressable
-                onPress={() => router.push({ pathname: "/player", params: { url: item.localUri, title: episodeName, subjectId: item.subjectId, season: String(item.season), episode: String(item.episode), live: "0" } })}
+                onPress={() => router.push({ pathname: "/player", params: { url: item.localUri, title: item.title || episodeName, subjectId: item.subjectId, season: String(item.season), episode: String(item.episode), live: "0" } })}
                 style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 11, paddingVertical: 6, borderRadius: 14, backgroundColor: CINEMAX.red }}
               >
                 <Icon name="play-arrow" size={14} color={CINEMAX.onAccent} />

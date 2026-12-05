@@ -91,7 +91,7 @@ function clamp(value: number, min: number, max: number): number {
 
 export default function PlayerScreen() {
   const router = useRouter();
-  const { subjectId, detailPath, title, season, episode, url, streamOptions, live, eventLink, servers } = useLocalSearchParams<{ subjectId?: string; detailPath?: string; title?: string; season?: string; episode?: string; url?: string; streamOptions?: string; live?: string; eventLink?: string; servers?: string }>();
+  const { subjectId, detailPath, title, season, episode, url, streamOptions, live, eventLink, servers, fs } = useLocalSearchParams<{ subjectId?: string; detailPath?: string; title?: string; season?: string; episode?: string; url?: string; streamOptions?: string; live?: string; eventLink?: string; servers?: string; fs?: string }>();
   const id = String(subjectId ?? "");
   const seasonNumber = Number(season ?? 0);
   const episodeNumber = Number(episode ?? 0);
@@ -202,6 +202,12 @@ export default function PlayerScreen() {
     return { ...target, localUri: local?.localUri };
   }, [isSeriesEpisode, detail.data, downloadRecords, id, seasonNumber, episodeNumber]);
 
+  // The header shows the series title for episodes. Some entry points pass
+  // an episode label ("Episode 6") as the title param, and Next-episode
+  // jumps reused that param verbatim — so the header kept the old episode's
+  // name while the S/E tag (built from the params) stayed correct.
+  const displayTitle = seasonNumber > 0 && detail.data?.title ? detail.data.title : String(title ?? "CINEMAX");
+
   useEffect(() => {
     let active = true;
     if (!subtitleSourceUrl) return;
@@ -233,7 +239,7 @@ export default function PlayerScreen() {
       const duration = player.duration || 0;
       if (!id || isLive || duration <= 0 || currentTime <= 0) return;
       const finished = currentTime / duration >= 0.95;
-      void saveProgress({ id, title: String(title ?? "CINEMAX"), cover: "", detailPath: String(detailPath ?? ""), isSeries: seasonNumber > 0, season: seasonNumber, episode: episodeNumber, position: finished ? duration : currentTime, duration, percent: finished ? 100 : Math.round((currentTime / duration) * 100) });
+      void saveProgress({ id, title: displayTitle, cover: "", detailPath: String(detailPath ?? ""), isSeries: seasonNumber > 0, season: seasonNumber, episode: episodeNumber, position: finished ? duration : currentTime, duration, percent: finished ? 100 : Math.round((currentTime / duration) * 100) });
     });
     return () => { statusSubscription.remove(); timeSubscription.remove(); };
   }, [id, title, detailPath, seasonNumber, episodeNumber, isLive, player, mediaSourceUrl, cues]);
@@ -242,7 +248,7 @@ export default function PlayerScreen() {
     const duration = player.duration || 0;
     if (!id || isLive || duration <= 0 || lastPosition.current <= 0) return;
     const finished = lastPosition.current / duration >= 0.95;
-    void saveProgress({ id, title: String(title ?? "CINEMAX"), cover: "", detailPath: String(detailPath ?? ""), isSeries: seasonNumber > 0, season: seasonNumber, episode: episodeNumber, position: finished ? duration : lastPosition.current, duration, percent: finished ? 100 : Math.round((lastPosition.current / duration) * 100) });
+    void saveProgress({ id, title: displayTitle, cover: "", detailPath: String(detailPath ?? ""), isSeries: seasonNumber > 0, season: seasonNumber, episode: episodeNumber, position: finished ? duration : lastPosition.current, duration, percent: finished ? 100 : Math.round((lastPosition.current / duration) * 100) });
   };
 
   // ---------------------------------------------------------------------------
@@ -253,7 +259,8 @@ export default function PlayerScreen() {
   const [controlsVisible, setControlsVisible] = useState(true);
   const [controlsNonce, setControlsNonce] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
-  const [isFullscreen, setIsFullscreen] = useState(false);
+  // Episode jumps carry fs=1 so a landscape viewer stays in landscape.
+  const [isFullscreen, setIsFullscreen] = useState(() => String(fs ?? "") === "1");
   const [panel, setPanel] = useState<PanelKind>(null);
   const [rate, setRate] = useState(1);
   const [uiPosition, setUiPosition] = useState(0);
@@ -296,9 +303,9 @@ export default function PlayerScreen() {
     setUpNext(null);
     saveOnExit();
     if (nextEpisode.localUri) {
-      router.replace({ pathname: "/player", params: { url: nextEpisode.localUri, title: String(title ?? "Cinemax"), subjectId: id, season: String(nextEpisode.season), episode: String(nextEpisode.episode), live: "0" } });
+      router.replace({ pathname: "/player", params: { url: nextEpisode.localUri, title: displayTitle, subjectId: id, season: String(nextEpisode.season), episode: String(nextEpisode.episode), live: "0", ...(isFullscreen ? { fs: "1" } : {}) } });
     } else {
-      router.replace({ pathname: "/player", params: { subjectId: id, detailPath: String(detailPath ?? ""), title: String(title ?? "Cinemax"), season: String(nextEpisode.season), episode: String(nextEpisode.episode), live: "0" } });
+      router.replace({ pathname: "/player", params: { subjectId: id, detailPath: String(detailPath ?? ""), title: displayTitle, season: String(nextEpisode.season), episode: String(nextEpisode.episode), live: "0", ...(isFullscreen ? { fs: "1" } : {}) } });
     }
   };
 
@@ -399,7 +406,9 @@ export default function PlayerScreen() {
 
   useEffect(() => () => {
     if (Platform.OS === "web") return;
-    void ScreenOrientation.unlockAsync().catch(() => undefined);
+    // No orientation unlock here: the root layout locks portrait again on
+    // every non-player route, and unlocking on unmount raced the next
+    // episode's landscape lock during episode jumps (portrait flash).
     StatusBar.setHidden(false);
     if (originalBrightness.current != null) void Brightness.setBrightnessAsync(originalBrightness.current).catch(() => undefined);
   }, []);
@@ -716,7 +725,7 @@ export default function PlayerScreen() {
         </View>
       ) : streamUrl ? (
         <>
-          <VideoView ref={videoRef} player={player} style={{ width: "100%", height: "100%" }} fullscreenOptions={{ enable: false }} allowsPictureInPicture contentFit="contain" />
+          <VideoView ref={videoRef} player={player} style={{ width: "100%", height: "100%" }} fullscreenOptions={{ enable: false }} nativeControls={false} allowsPictureInPicture contentFit="contain" />
           {/* Gesture layer: taps toggle the bars, double-taps skip, swipes scrub / set brightness & volume. */}
           <View {...gestureHandlers.panHandlers} style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, zIndex: 5 }} />
           {!playerReady && !playerError ? (
@@ -762,7 +771,7 @@ export default function PlayerScreen() {
                   <Icon name="arrow-back" size={24} color="#FFFFFF" />
                 </Pressable>
                 <View style={{ flex: 1 }}>
-                  <Text style={{ color: "#FFFFFF", fontSize: 14, fontWeight: "800" }} numberOfLines={1}>{String(title ?? "CINEMAX")}</Text>
+                  <Text style={{ color: "#FFFFFF", fontSize: 14, fontWeight: "800" }} numberOfLines={1}>{displayTitle}</Text>
                   {episodeLabel ? <Text style={{ color: "#A7A7A7", fontSize: 11, fontWeight: "700", marginTop: 1 }}>{episodeLabel}</Text> : null}
                 </View>
                 {isLive ? <View style={{ backgroundColor: CINEMAX.red, borderRadius: 6, paddingHorizontal: 7, paddingVertical: 3 }}><Text style={{ color: "#FFFFFF", fontSize: 10, fontWeight: "900" }}>LIVE</Text></View> : null}
@@ -894,7 +903,7 @@ export default function PlayerScreen() {
         {videoArea}
         {!isFullscreen ? (
           <View style={{ paddingHorizontal: 16, paddingTop: 16 }}>
-            <Text style={{ color: CINEMAX.white, fontSize: 19, fontWeight: "900" }} numberOfLines={2}>{String(title ?? "CINEMAX")}</Text>
+            <Text style={{ color: CINEMAX.white, fontSize: 19, fontWeight: "900" }} numberOfLines={2}>{displayTitle}</Text>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginTop: 7, flexWrap: "wrap" }}>
               {isLive ? <View style={{ backgroundColor: CINEMAX.red, borderRadius: 6, paddingHorizontal: 7, paddingVertical: 3 }}><Text style={{ color: CINEMAX.white, fontSize: 10, fontWeight: "900" }}>LIVE</Text></View> : null}
               {episodeLabel ? <Text style={{ color: CINEMAX.muted, fontSize: 12, fontWeight: "700" }}>{episodeLabel}</Text> : null}

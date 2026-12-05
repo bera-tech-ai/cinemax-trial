@@ -57,9 +57,11 @@ export default function RootLayout() {
 
   useEffect(() => {
     if (Platform.OS === "web") return;
-    // Every route, the player included, opens in portrait. The player itself
-    // manages landscape: rotating the phone or tapping its fullscreen button
-    // expands the video, and leaving fullscreen returns to portrait.
+    // Every route except the player opens in portrait. The player manages
+    // its own orientation (rotate or its fullscreen button), including
+    // staying in landscape across Next-episode jumps — locking portrait
+    // here on every navigation used to yank it upright mid-jump.
+    if (segments.includes("player")) return;
     void ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(() => undefined);
   }, [segments]);
 
