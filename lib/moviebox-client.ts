@@ -114,6 +114,13 @@ export function fetchMoviePlayback(input: { subjectId: string; detailPath: strin
   ]);
 }
 
+export function fetchMovieSearch(input: { keyword: string; page: number; perPage: number }): Promise<MovieTitle[]> {
+  return withFallback(
+    () => direct.search(input.keyword, input.page, input.perPage),
+    (client) => client.moviebox.search.query(input),
+  );
+}
+
 export function useActorPage(input: { staffId: string; name: string; page: number; perPage: number; detailPath: string; avatar: string }, options?: Options<ActorPage>) {
   return useQuery<ActorPage, Error>({
     queryKey: ["cinemax", "actor", input.staffId, input.page],

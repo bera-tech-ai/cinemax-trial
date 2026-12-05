@@ -63,11 +63,13 @@ export default function MatchCentreScreen() {
   const feedChannels = trpc.sports.channels.useQuery({ link: feedEvent?.links ?? "" }, { enabled: Boolean(feedEvent?.links), staleTime: 60_000 });
   const leagueId = String(params.leagueId ?? match?.leagueId ?? "");
   const leagueName = String(params.league ?? match?.league ?? "League");
-  const openStream = (url: string, title: string, withServers = false) => url && router.push({ pathname: "/player", params: { url, title, live: "1", ...(withServers && match && match.channels.length > 1 ? { servers: JSON.stringify(match.channels.map((channel) => ({ name: channel.name, url: channel.url, tag: channel.tag }))) } : {}) } });
+  const matchPlayable = (match?.channels ?? []).filter((channel) => !channel.drm);
+  const openStream = (url: string, title: string, withServers = false) => url && router.push({ pathname: "/player", params: { url, title, live: "1", ...(withServers && match && matchPlayable.length > 1 ? { servers: JSON.stringify(matchPlayable.map((channel) => ({ name: channel.name, url: channel.url, tag: channel.tag }))) } : {}) } });
   const openFeedStream = (url: string, title: string) => {
-    const list = (feedChannels.data ?? []).map((channel) => ({ name: channel.name, url: channel.url, tag: channel.tag }));
+    const list = (feedChannels.data ?? []).filter((channel) => !channel.drm && channel.alive !== false).map((channel) => ({ name: channel.name, url: channel.url, tag: channel.tag }));
     return url && router.push({ pathname: "/player", params: { url, title, live: "1", ...(feedEvent?.links ? { eventLink: feedEvent.links } : {}), ...(list.length > 1 ? { servers: JSON.stringify(list) } : {}) } });
   };
+  const feedPlayable = (feedChannels.data ?? []).filter((channel) => !channel.drm);
 
   const statPeriod = stats.data?.find((period) => period.label === "Full time") ?? stats.data?.[stats.data.length - 1];
 
@@ -111,24 +113,24 @@ export default function MatchCentreScreen() {
           <View>
             {detail.isLoading ? <ActivityIndicator color={CINEMAX.red} style={{ marginTop: 24 }} /> : null}
             {detail.isError ? <Text style={{ color: "#FFB8BA", textAlign: "center", margin: 18 }}>Match data is temporarily unavailable.</Text> : null}
-            {feedChannels.data?.length ? (
+            {feedPlayable.length ? (
               <>
-                <SectionHeader title="Watch live" action={`${feedChannels.data.length} server${feedChannels.data.length === 1 ? "" : "s"}`} />
-                {feedChannels.data.map((channel, index) => (
-                  <Pressable key={`${channel.url}-${index}`} onPress={() => openFeedStream(channel.url, `${match?.team1.name} v ${match?.team2.name}`)} style={({ pressed }) => [{ marginHorizontal: 16, marginBottom: 10, padding: 14, borderRadius: 16, backgroundColor: CINEMAX.surfaceRaised, flexDirection: "row", alignItems: "center", gap: 12 }, pressed && { opacity: 0.72 }]}>
-                    <View style={{ width: 38, height: 38, borderRadius: 13, backgroundColor: CINEMAX.red, alignItems: "center", justifyContent: "center" }}><Icon name="play-arrow" size={20} color={CINEMAX.onAccent} /></View>
+                <SectionHeader title="Watch live" action={`${feedPlayable.length} server${feedPlayable.length === 1 ? "" : "s"}`} />
+                {feedPlayable.map((channel, index) => (
+                  <Pressable key={`${channel.url}-${index}`} disabled={channel.alive === false} onPress={() => openFeedStream(channel.url, `${match?.team1.name} v ${match?.team2.name}`)} style={({ pressed }) => [{ marginHorizontal: 16, marginBottom: 10, padding: 14, borderRadius: 16, backgroundColor: CINEMAX.surfaceRaised, flexDirection: "row", alignItems: "center", gap: 12 }, pressed && { opacity: 0.72 }, channel.alive === false && { opacity: 0.45 }]}>
+                    <View style={{ width: 38, height: 38, borderRadius: 13, backgroundColor: channel.alive === false ? CINEMAX.surface : CINEMAX.red, alignItems: "center", justifyContent: "center" }}><Icon name="play-arrow" size={20} color={CINEMAX.onAccent} /></View>
                     <Text style={{ color: CINEMAX.white, fontWeight: "800", flex: 1 }}>{channel.name || `Server ${index + 1}`}</Text>
-                    {channel.tag ? <View style={{ paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8, backgroundColor: CINEMAX.surface }}><Text style={{ color: CINEMAX.white, fontSize: 10, fontWeight: "900" }}>{channel.tag}</Text></View> : null}
+                    {channel.alive === false ? <View style={{ paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8, backgroundColor: CINEMAX.surface }}><Text style={{ color: CINEMAX.muted, fontSize: 10, fontWeight: "900" }}>NOT RESPONDING</Text></View> : channel.tag ? <View style={{ paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8, backgroundColor: CINEMAX.surface }}><Text style={{ color: CINEMAX.white, fontSize: 10, fontWeight: "900" }}>{channel.tag}</Text></View> : null}
                     <Icon name="chevron-right" size={22} color={CINEMAX.muted} />
                   </Pressable>
                 ))}
                 <Text style={{ color: CINEMAX.muted, fontSize: 11, paddingHorizontal: 16, marginBottom: 6, lineHeight: 16 }}>Stream stuck or blank? Switch servers inside the player — tap the Servers button while watching.</Text>
               </>
             ) : null}
-            {match && (match.channels.length || match.playPath) && !feedChannels.data?.length ? (
+            {match && (matchPlayable.length || match.playPath) && !feedPlayable.length ? (
               <>
-                <SectionHeader title="Watch live" action={`${match.channels.length || 1} channel${(match.channels.length || 1) === 1 ? "" : "s"}`} />
-                {(match.channels.length ? match.channels : [{ name: "Live stream", url: match.playPath, scheme: "", api: "", tokenApi: "", tag: "", colorHex: "" }]).map((channel, index) => (
+                <SectionHeader title="Watch live" action={`${matchPlayable.length || 1} channel${(matchPlayable.length || 1) === 1 ? "" : "s"}`} />
+                {(matchPlayable.length ? matchPlayable : [{ name: "Live stream", url: match.playPath, scheme: "", api: "", tokenApi: "", tag: "", colorHex: "", drm: false, alive: null }]).map((channel, index) => (
                   <Pressable key={`${channel.url}-${index}`} onPress={() => openStream(channel.url, `${match.team1.name} v ${match.team2.name}`, true)} style={({ pressed }) => [{ marginHorizontal: 16, marginBottom: 10, padding: 14, borderRadius: 16, backgroundColor: CINEMAX.surfaceRaised, flexDirection: "row", alignItems: "center", gap: 12 }, pressed && { opacity: 0.72 }]}>
                     <View style={{ width: 38, height: 38, borderRadius: 13, backgroundColor: CINEMAX.red, alignItems: "center", justifyContent: "center" }}><Icon name="play-arrow" size={20} color={CINEMAX.onAccent} /></View>
                     <Text style={{ color: CINEMAX.white, fontWeight: "800", flex: 1 }}>{channel.name || `Channel ${index + 1}`}</Text>
@@ -137,7 +139,7 @@ export default function MatchCentreScreen() {
                 ))}
               </>
             ) : null}
-            {match && !match.channels.length && !match.playPath && !feedChannels.data?.length && !detail.isLoading ? (
+            {match && !matchPlayable.length && !match.playPath && !feedPlayable.length && !detail.isLoading ? (
               <Text style={{ color: CINEMAX.muted, fontSize: 12, paddingHorizontal: 16, marginTop: 16, lineHeight: 18 }}>No stream is listed for this match yet. Streams usually appear close to kick-off — check the Sports page's live stream events too.</Text>
             ) : null}
             {match?.highlights.length ? (

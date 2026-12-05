@@ -21,6 +21,11 @@ export type SportChannel = {
   tokenApi: string;
   tag: string;
   colorHex: string;
+  /** DRM-locked (DASH/Widevine): the app player cannot play these. */
+  drm: boolean;
+  /** Liveness from the server's latest probe: true = playlist answered,
+   *  false = dead/unreachable, null = not probed. */
+  alive: boolean | null;
 };
 
 export type SportClip = {
