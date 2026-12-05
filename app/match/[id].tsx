@@ -57,8 +57,35 @@ export default function MatchCentreScreen() {
   // phone's connection), so the Watch tab also looks up the same fixture in
   // the stream-events feed — those channels are the open ones that actually
   // play, and they come with server switching in the player.
-  const normName = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, "").replace(/fc$/, "");
-  const sameTeam = (a: string, b: string) => { const x = normName(a); const y = normName(b); return Boolean(x && y && (x === y || x.includes(y) || y.includes(x))); };
+  // Team names differ between the two provider feeds ("Manchester United"
+  // in the match data, "Man Utd" in the stream feed), so matching is
+  // token-based: filler words drop out, abbreviations and nicknames
+  // expand, and a token also matches when one side prefixes the other
+  // ("man" ~ "manchester"). The shorter name must be fully covered, any
+  // extra tokens on the longer side must be generic (United, City, …),
+  // and at least one token must match exactly — that keeps "Man Utd"
+  // from ever matching "Manchester City". Both teams must match.
+  const GENERIC_TOKENS = ["united", "city", "town", "rovers", "wanderers", "albion", "county", "athletic", "hotspur", "hove"];
+  const teamTokens = (value: string) => value.toLowerCase().replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter(Boolean)
+    .filter((token) => !["fc", "afc", "sc", "cf"].includes(token))
+    .map((token) => (token === "utd" ? "united" : token === "spurs" ? "tottenham" : token === "wolves" ? "wolverhampton" : token));
+  const tokenMatch = (a: string, b: string) => a === b || (Math.min(a.length, b.length) >= 3 && (a.startsWith(b) || b.startsWith(a)));
+  const sameTeam = (a: string, b: string) => {
+    const x = teamTokens(a);
+    const y = teamTokens(b);
+    if (!x.length || !y.length) return false;
+    const [shorter, longer] = x.length <= y.length ? [x, y] : [y, x];
+    const used = new Set<number>();
+    let exact = false;
+    for (const token of shorter) {
+      const index = longer.findIndex((other, i) => !used.has(i) && tokenMatch(token, other));
+      if (index < 0) return false;
+      used.add(index);
+      if (token === longer[index]) exact = true;
+    }
+    if (!exact) return false;
+    return longer.every((token, i) => used.has(i) || GENERIC_TOKENS.includes(token));
+  };
   const feedEvent = match ? (streamEvents.data ?? []).find((event) => (sameTeam(event.teamA, match.team1.name) && sameTeam(event.teamB, match.team2.name)) || (sameTeam(event.teamA, match.team2.name) && sameTeam(event.teamB, match.team1.name))) : undefined;
   const feedChannels = trpc.sports.channels.useQuery({ link: feedEvent?.links ?? "" }, { enabled: Boolean(feedEvent?.links), staleTime: 60_000 });
   const leagueId = String(params.leagueId ?? match?.leagueId ?? "");
