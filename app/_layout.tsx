@@ -5,7 +5,7 @@ import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import "react-native-reanimated";
-import { Platform } from "react-native";
+import { Platform, View } from "react-native";
 import * as ScreenOrientation from "expo-screen-orientation";
 import "@/lib/_core/nativewind-pressable";
 import { ThemeProvider } from "@/lib/theme-provider";
@@ -20,6 +20,7 @@ import type { EdgeInsets, Metrics, Rect } from "react-native-safe-area-context";
 import { trpc, createTRPCClient } from "@/lib/trpc";
 import { initManusRuntime, subscribeSafeAreaInsets } from "@/lib/_core/manus-runtime";
 import { configureNotifications } from "@/lib/notifications";
+import { getResolvedTheme, initTheme, subscribeTheme } from "@/lib/theme";
 
 const DEFAULT_WEB_INSETS: EdgeInsets = { top: 0, right: 0, bottom: 0, left: 0 };
 const DEFAULT_WEB_FRAME: Rect = { x: 0, y: 0, width: 0, height: 0 };
@@ -42,13 +43,24 @@ export default function RootLayout() {
     void configureNotifications();
   }, []);
 
+  // Appearance: load the saved theme, and remount the tree whenever it
+  // changes so every screen repaints with the new palette.
+  const [themeVersion, setThemeVersion] = useState(0);
+  const [resolvedTheme, setResolvedTheme] = useState<"dark" | "light">("dark");
+  useEffect(() => {
+    void initTheme();
+    return subscribeTheme(() => {
+      setResolvedTheme(getResolvedTheme());
+      setThemeVersion((value) => value + 1);
+    });
+  }, []);
+
   useEffect(() => {
     if (Platform.OS === "web") return;
-    const isPlayerRoute = segments.join("/").split("/").includes("player");
-    const orientation = isPlayerRoute
-      ? ScreenOrientation.OrientationLock.LANDSCAPE
-      : ScreenOrientation.OrientationLock.PORTRAIT_UP;
-    void ScreenOrientation.lockAsync(orientation).catch(() => undefined);
+    // Every route, the player included, opens in portrait. The player itself
+    // manages landscape: rotating the phone or tapping its fullscreen button
+    // expands the video, and leaving fullscreen returns to portrait.
+    void ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(() => undefined);
   }, [segments]);
 
   const handleSafeAreaUpdate = useCallback((metrics: Metrics) => {
@@ -102,7 +114,7 @@ export default function RootLayout() {
             <Stack.Screen name="(tabs)" />
             <Stack.Screen name="oauth/callback" />
           </Stack>
-          <StatusBar style="light" />
+          <StatusBar style={resolvedTheme === "light" ? "dark" : "light"} />
         </QueryClientProvider>
       </trpc.Provider>
     </GestureHandlerRootView>
@@ -116,7 +128,7 @@ export default function RootLayout() {
         <SafeAreaProvider initialMetrics={providerInitialMetrics}>
           <SafeAreaFrameContext.Provider value={frame}>
             <SafeAreaInsetsContext.Provider value={insets}>
-              {content}
+              <View key={themeVersion} style={{ flex: 1 }}>{content}</View>
             </SafeAreaInsetsContext.Provider>
           </SafeAreaFrameContext.Provider>
         </SafeAreaProvider>
@@ -126,7 +138,9 @@ export default function RootLayout() {
 
   return (
     <ThemeProvider>
-      <SafeAreaProvider initialMetrics={providerInitialMetrics}>{content}</SafeAreaProvider>
+      <SafeAreaProvider initialMetrics={providerInitialMetrics}>
+        <View key={themeVersion} style={{ flex: 1 }}>{content}</View>
+      </SafeAreaProvider>
     </ThemeProvider>
   );
 }

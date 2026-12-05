@@ -5,6 +5,7 @@ import {
 import { systemRouter } from "./_core/systemRouter";
 import { publicProcedure, router } from "./_core/trpc";
 import * as moviebox from "./moviebox";
+import * as shorts from "./shorts";
 import * as liveTv from "./live-tv";
 import * as sports from "./sports";
 import * as music from "./music";
@@ -44,6 +45,26 @@ export const appRouter = router({
     playback: publicProcedure
       .input(z.object({ subjectId: z.string().min(1), detailPath: z.string().default(""), season: z.number().int().min(0).default(0), episode: z.number().int().min(0).default(0) }))
       .query(({ input }) => moviebox.playback(input.subjectId, input.detailPath, input.season, input.episode)),
+    actor: publicProcedure
+      .input(z.object({ staffId: z.string().min(1), name: z.string().default(""), page: z.number().int().min(1).default(1), perPage: z.number().int().min(1).max(50).default(30), detailPath: z.string().default(""), avatar: z.string().default("") }))
+      .query(({ input }) => moviebox.actor(input.staffId, input.name, input.page, input.perPage, input.detailPath, input.avatar)),
+  }),
+  shorts: router({
+    feed: publicProcedure
+      .input(z.object({ kind: z.enum(["latest", "trending"]).default("latest"), page: z.number().int().min(1).default(1), perPage: z.number().int().min(1).max(20).default(8) }).optional())
+      .query(({ input }) => shorts.shortsFeed(input?.kind ?? "latest", input?.page ?? 1, input?.perPage ?? 8)),
+    info: publicProcedure
+      .input(z.object({ subjectId: z.string().min(1) }))
+      .query(({ input }) => shorts.shortInfo(input.subjectId)),
+    episodes: publicProcedure
+      .input(z.object({ subjectId: z.string().min(1) }))
+      .query(({ input }) => shorts.shortEpisodes(input.subjectId)),
+    categoryFilters: publicProcedure
+      .input(z.object({ tabId: z.number().int().min(0).default(0) }).optional())
+      .query(({ input }) => shorts.categoryFilters(input?.tabId ?? 0)),
+    categoryList: publicProcedure
+      .input(z.object({ tabId: z.number().int().min(0).default(0), page: z.number().int().min(1).default(1), perPage: z.number().int().min(1).max(24).default(12) }))
+      .query(({ input }) => shorts.categoryList(input.tabId, input.page, input.perPage)),
   }),
   liveTv: router({
     channels: publicProcedure.query(() => liveTv.liveTv()),
@@ -53,6 +74,33 @@ export const appRouter = router({
     events: publicProcedure.query(() => sports.sportsEvents()),
     leagues: publicProcedure.query(() => sports.sportLeagues()),
     channels: publicProcedure.input(z.object({ link: z.string().min(1) })).query(({ input }) => sports.eventChannels(input.link)),
+    dayMatches: publicProcedure
+      .input(z.object({ startTime: z.number().int(), endTime: z.number().int() }))
+      .query(({ input }) => sports.dayMatches(input.startTime, input.endTime)),
+    leagueMatches: publicProcedure
+      .input(z.object({ leagueId: z.string().min(1), page: z.number().int().min(1).default(1), pageSize: z.number().int().min(1).max(50).default(20) }))
+      .query(({ input }) => sports.leagueMatches(input.leagueId, input.page, input.pageSize)),
+    matchDetail: publicProcedure
+      .input(z.object({ matchId: z.string().min(1) }))
+      .query(({ input }) => sports.matchDetail(input.matchId)),
+    matchEvents: publicProcedure
+      .input(z.object({ matchId: z.string().min(1) }))
+      .query(({ input }) => sports.matchEvents(input.matchId)),
+    matchStats: publicProcedure
+      .input(z.object({ matchId: z.string().min(1) }))
+      .query(({ input }) => sports.matchStats(input.matchId)),
+    matchLineup: publicProcedure
+      .input(z.object({ matchId: z.string().min(1) }))
+      .query(({ input }) => sports.matchLineup(input.matchId)),
+    matchH2h: publicProcedure
+      .input(z.object({ matchId: z.string().min(1) }))
+      .query(({ input }) => sports.matchH2h(input.matchId)),
+    matchFlow: publicProcedure
+      .input(z.object({ matchId: z.string().min(1), lastSort: z.string().default("") }))
+      .query(({ input }) => sports.matchFlow(input.matchId, input.lastSort)),
+    standings: publicProcedure
+      .input(z.object({ leagueId: z.string().min(1) }))
+      .query(({ input }) => sports.leagueStandings(input.leagueId)),
   }),
   music: router({
     search: publicProcedure.input(z.object({ keyword: z.string().default("Afrobeats"), page: z.number().int().min(1).default(1) }).optional()).query(({ input }) => music.search(input?.keyword, input?.page ?? 1)),
@@ -61,6 +109,7 @@ export const appRouter = router({
     search: publicProcedure.input(z.object({ keyword: z.string().default("werewolf") }).optional()).query(({ input }) => novels.search(input?.keyword)),
     chapters: publicProcedure.input(z.object({ novelId: z.string().min(1) })).query(({ input }) => novels.chapters(input.novelId)),
     chapter: publicProcedure.input(z.object({ fileUrl: z.string().url() })).query(({ input }) => novels.chapterContent(input.fileUrl)),
+    recommendations: publicProcedure.input(z.object({ novelId: z.string().min(1) })).query(({ input }) => novels.recommendations(input.novelId)),
   }),
   news: router({
     list: publicProcedure.query(() => news.news()),

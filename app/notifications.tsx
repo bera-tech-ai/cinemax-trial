@@ -103,7 +103,7 @@ export default function NotificationsScreen() {
           <Text style={{ color: CINEMAX.white, fontSize: 13, fontWeight: "800" }}>Android permission: {permission === "checking" ? "Checking…" : permission === "allowed" ? "Allowed" : "Blocked"}</Text>
           <Text style={{ color: CINEMAX.muted, fontSize: 12, lineHeight: 18, marginTop: 5 }}>Download completion alerts are posted by Android when a transfer finishes. Both this app setting and Android’s Cinemax notification permission must be enabled.</Text>
           <View style={{ flexDirection: "row", gap: 8, marginTop: 12 }}>
-            <Pressable onPress={() => void sendTestNotification()} style={{ flex: 1, paddingVertical: 10, borderRadius: 14, alignItems: "center", backgroundColor: CINEMAX.red }}><Text style={{ color: CINEMAX.white, fontSize: 12, fontWeight: "800" }}>Send test alert</Text></Pressable>
+            <Pressable onPress={() => void sendTestNotification()} style={{ flex: 1, paddingVertical: 10, borderRadius: 14, alignItems: "center", backgroundColor: CINEMAX.red }}><Text style={{ color: CINEMAX.onAccent, fontSize: 12, fontWeight: "800" }}>Send test alert</Text></Pressable>
             <Pressable onPress={openSystemSettings} style={{ flex: 1, paddingVertical: 10, borderRadius: 14, alignItems: "center", backgroundColor: CINEMAX.surfaceRaised }}><Text style={{ color: CINEMAX.white, fontSize: 12, fontWeight: "800" }}>Open system settings</Text></Pressable>
           </View>
           {message ? <Text accessibilityLiveRegion="polite" style={{ color: permission === "blocked" ? "#FFB8BA" : CINEMAX.muted, fontSize: 12, lineHeight: 18, marginTop: 10 }}>{message}</Text> : null}

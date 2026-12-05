@@ -1,12 +1,13 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as FileSystem from "expo-file-system/legacy";
 import * as Linking from "expo-linking";
+import * as MediaLibrary from "expo-media-library/legacy";
 import { Platform } from "react-native";
 
 import type { MovieSubtitle } from "@shared/moviebox";
 import { notifyDownloadComplete, requestNotificationPermission } from "@/lib/notifications";
 import { getSettings } from "@/lib/library";
-import { cancelBackgroundDownload, clearBackgroundDownloadRecordMapping, getBackgroundDownloadIdForRecord, getBackgroundDownloadStatus, isBackgroundDownloadSupported, setBackgroundDownloadNotificationsEnabled, startBackgroundDownload } from "@/modules/cinemax-background-download";
+import { cancelBackgroundDownload, clearBackgroundDownloadRecordMapping, getBackgroundDownloadIdForRecord, getBackgroundDownloadStatus, isBackgroundDownloadSupported, pauseBackgroundDownload, resumeBackgroundDownload, setBackgroundDownloadNotificationsEnabled, startBackgroundDownload } from "@/modules/cinemax-background-download";
 
 const STORAGE_KEY = "cinemax.downloads.v2";
 const DOWNLOAD_DIR = `${FileSystem.documentDirectory ?? ""}Cinemax Downloads/`;
@@ -42,6 +43,7 @@ export type DownloadRecord = {
   downloadedBytes?: number;
   totalBytes?: number;
   includeExtras: boolean;
+  savedToDevice?: boolean;
   status: DownloadStatus;
   percent: number;
   error?: string;
@@ -101,6 +103,10 @@ async function reconcileNativeDownloads(records: DownloadRecord[]): Promise<Down
   let changed = false;
   const next = await Promise.all(records.map(async (record) => {
     if (!record.nativeDownloadId) return record;
+    // A completed download with its file already in place needs no native
+    // reconciliation — this also protects downloads finished by older app
+    // versions whose native ids the current engine no longer knows.
+    if (record.status === "completed" && record.localUri) return record;
     const native = await getBackgroundDownloadStatus(record.nativeDownloadId).catch(() => null);
     if (!native) return record;
     const percent = native.totalBytes > 0 ? Math.min(100, Math.round((native.downloadedBytes / native.totalBytes) * 100)) : record.percent;
@@ -208,9 +214,14 @@ export async function removeDownload(id: string): Promise<void> {
 export async function pauseDownload(id: string): Promise<DownloadRecord | undefined> {
   const record = await getRecord(id);
   if (!record || record.status !== "downloading") return record;
-  // Android DownloadManager owns native downloads and automatically handles transient
-  // connectivity pauses; the app must not replace that task with a JS resumable task.
-  if (record.nativeDownloadId) return record;
+  // Native downloads run on the pausable engine: pause stops the transfer and
+  // keeps the partial file, so resume continues from the same byte.
+  if (record.nativeDownloadId) {
+    await pauseBackgroundDownload(record.nativeDownloadId).catch(() => undefined);
+    const paused = { ...record, status: "paused" as const, updatedAt: now() };
+    await upsert(paused);
+    return paused;
+  }
   const task = activeTasks.get(id);
   if (!task) {
     const paused = { ...record, status: "paused" as const, updatedAt: now() };
@@ -328,6 +339,13 @@ export async function resumeDownload(id: string, onProgress?: (percent: number) 
     const current = (await listDownloads()).find((item) => item.id === id) ?? record;
     nativeStatus = (await getBackgroundDownloadStatus(record.nativeDownloadId).catch(() => null))?.status;
     if (nativeStatus === "running" || nativeStatus === "pending") return current;
+    if (nativeStatus === "paused" || nativeStatus === "failed") {
+      // Resume in place: the engine continues from the partial file's bytes.
+      await resumeBackgroundDownload(record.nativeDownloadId).catch(() => undefined);
+      const resumed = { ...current, status: "downloading" as const, error: undefined, updatedAt: now() };
+      await upsert(resumed);
+      return resumed;
+    }
   }
   const recordIds = [record.id, ...(record.nativeSubtitleRecordIds ?? [])];
   for (const recordId of recordIds) await clearBackgroundDownloadRecordMapping(recordId).catch(() => undefined);
@@ -412,6 +430,34 @@ export async function startEpisodeDownload(input: { subjectId: string; detailPat
       await upsert({ ...current, status: "failed", error: message, updatedAt: now() });
     }
     throw error;
+  }
+}
+
+/**
+ * Copies a completed download into the phone's own media storage, in a
+ * "Cinemax" album (Movies/Cinemax in a file manager). The in-app copy stays
+ * where it is, so offline playback inside Cinemax is unaffected. The video is
+ * moved within MediaStore (not duplicated) when it joins the album.
+ */
+export async function saveDownloadToDevice(id: string): Promise<"saved" | "already" | "denied" | "unavailable"> {
+  const record = await getRecord(id);
+  if (!record?.localUri || record.status !== "completed") return "unavailable";
+  if (record.savedToDevice) return "already";
+  if (Platform.OS === "web") return "unavailable";
+  try {
+    const permission = await MediaLibrary.requestPermissionsAsync(true);
+    if (!permission.granted) return "denied";
+    const asset = await MediaLibrary.createAssetAsync(record.localUri);
+    const existingAlbum = await MediaLibrary.getAlbumAsync("Cinemax");
+    if (existingAlbum) {
+      await MediaLibrary.addAssetsToAlbumAsync([asset], existingAlbum, false);
+    } else {
+      await MediaLibrary.createAlbumAsync("Cinemax", asset, false);
+    }
+    await upsert({ ...record, savedToDevice: true, updatedAt: now() });
+    return "saved";
+  } catch {
+    return "unavailable";
   }
 }
 

@@ -1,4 +1,6 @@
 import type {
+  ActorPage as ActorPageType,
+  ActorProfile as ActorProfileType,
   HomeSection,
   MovieDetail,
   MovieHome,
@@ -370,6 +372,25 @@ export async function search(keyword: string, page = 1, perPage = 30): Promise<M
   return collectTitles(data);
 }
 
+function parseStaff(value: unknown): MovieDetail["cast"] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item) => {
+    if (!item || typeof item !== "object") return [];
+    const record = item as Record<string, unknown>;
+    const staffId = text(record.staffId);
+    const name = text(record.name);
+    if (!staffId || !name) return [];
+    return [{
+      staffId,
+      name,
+      character: text(record.character),
+      avatar: imageUrl(record, "avatarUrl", "avatar"),
+      detailPath: text(record.detailPath),
+      staffType: Number(record.staffType ?? 0),
+    }];
+  });
+}
+
 function detailFrom(subjectId: string, primary?: Record<string, unknown>, secondary?: Record<string, unknown>): MovieDetail {
   const values = [secondary, primary].filter(Boolean) as Record<string, unknown>[];
   const first = values[0] ?? {};
@@ -399,7 +420,8 @@ function detailFrom(subjectId: string, primary?: Record<string, unknown>, second
   if (base.isSeries && !seasons.length) seasons.push({ season: 1, maxEpisode: 1 });
   const related = values.flatMap((value) => collectTitles(value)).filter((title) => title.id !== subjectId).slice(0, 24);
   const genres = values.flatMap((value) => genreText(value.genre).split(/[|,]/).map((item) => item.trim()).filter(Boolean));
-  return { ...base, detailPath: values.map((value) => text(value.detailPath)).find(Boolean) ?? "", duration: values.map((value) => text(value.duration)).find(Boolean) ?? "", contentRating: values.map((value) => text(value.contentRating)).find(Boolean) ?? "", country: values.map((value) => text(value.countryName)).find(Boolean) ?? "", trailerUrl: values.map((value) => text(((value.trailer as Record<string, unknown> | undefined)?.videoAddress as Record<string, unknown> | undefined)?.url)).find(Boolean) ?? "", genres: [...new Set(genres)], seasons, episodes, related };
+  const cast = values.flatMap((value) => parseStaff(value.stars));
+  return { ...base, detailPath: values.map((value) => text(value.detailPath)).find(Boolean) ?? "", duration: values.map((value) => text(value.duration)).find(Boolean) ?? "", contentRating: values.map((value) => text(value.contentRating)).find(Boolean) ?? "", country: values.map((value) => text(value.countryName)).find(Boolean) ?? "", trailerUrl: values.map((value) => text(((value.trailer as Record<string, unknown> | undefined)?.videoAddress as Record<string, unknown> | undefined)?.url)).find(Boolean) ?? "", genres: [...new Set(genres)], cast, seasons, episodes, related };
 }
 
 export async function detail(subjectId: string): Promise<MovieDetail> {
@@ -413,8 +435,87 @@ export async function detail(subjectId: string): Promise<MovieDetail> {
   }
   if (!subject && !bff) throw new Error("Title not found.");
   const bffSubject = bff?.subject && typeof bff.subject === "object" ? bff.subject as Record<string, unknown> : undefined;
-  const bffDetail = bffSubject ? { ...bffSubject, resource: bff?.resource ?? bffSubject.resource } : bff;
-  return detailFrom(subjectId, subject, bffDetail);
+  const bffDetail = bffSubject ? { ...bffSubject, resource: bff?.resource ?? bffSubject.resource, stars: bff?.stars } : bff;
+  const legacySubject = subject ? { ...subject, stars: legacy?.stars } : undefined;
+  return detailFrom(subjectId, legacySubject, bffDetail);
+}
+
+function parseActorProfile(value: Record<string, unknown>): ActorProfileType {
+  const rawTypes = value.staffType;
+  const types = Array.isArray(rawTypes) ? rawTypes.map(text).filter(Boolean) : text(rawTypes) ? [text(rawTypes)] : [];
+  return {
+    staffId: text(value.staffId),
+    name: text(value.name),
+    avatar: imageUrl(value, "avatarUrl", "avatar"),
+    description: text(value.description),
+    types,
+    birthDate: "",
+    detailPath: text(value.detailPath),
+  };
+}
+
+function findPerson(value: unknown): Record<string, unknown> | null {
+  if (Array.isArray(value)) {
+    for (const child of value) { const found = findPerson(child); if (found) return found; }
+    return null;
+  }
+  if (value && typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    if (record["@type"] === "Person") return record;
+    for (const child of Object.values(record)) { const found = findPerson(child); if (found) return found; }
+  }
+  return null;
+}
+
+async function actorProfileFromPage(staffId: string, detailPath: string, fallbackName: string, fallbackAvatar: string): Promise<ActorProfileType | null> {
+  if (!detailPath) return null;
+  try {
+    const response = await request(`${SITE}/actor/${detailPath}?id=${encodeURIComponent(staffId)}&page_from=starring_detail&type=${encodeURIComponent("/actor/detail")}`, {
+      headers: { accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", "accept-language": "en-GB,en-US;q=0.9,en;q=0.8", "user-agent": USER_AGENT, referer: `${SITE}/` },
+    });
+    if (!response.ok) return null;
+    const html = await response.text();
+    for (const block of html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)) {
+      try {
+        const person = findPerson(JSON.parse(block[1].trim()) as unknown);
+        if (!person) continue;
+        const image = person.image && typeof person.image === "object" ? text((person.image as Record<string, unknown>).url) : text(person.image);
+        return {
+          staffId,
+          name: text(person.name) || fallbackName,
+          avatar: image || fallbackAvatar,
+          description: text(person.description),
+          types: [],
+          birthDate: text(person.birthDate),
+          detailPath,
+        };
+      } catch { /* Try the next block. */ }
+    }
+  } catch { /* Profile page is optional; titles still load. */ }
+  return null;
+}
+
+export async function actor(staffId: string, name = "", page = 1, perPage = 30, detailPath = "", avatar = ""): Promise<ActorPageType> {
+  const [listData, relatedData, profile] = await Promise.all([
+    bffGet("/wefeed-h5api-bff/staff/subject-list", { staffId, page, perPage }),
+    page === 1 ? bffGet("/wefeed-h5api-bff/staff/staff-related", { staffId }).catch(() => ({} as Record<string, unknown>)) : Promise.resolve({} as Record<string, unknown>),
+    page === 1 ? actorProfileFromPage(staffId, detailPath, name, avatar) : Promise.resolve(null),
+  ]);
+  const pager = listData.pager && typeof listData.pager === "object" ? listData.pager as Record<string, unknown> : {};
+  const titles = directTitles(Array.isArray(listData.items) ? listData.items : []);
+  const relatedItems = Array.isArray(relatedData.items) ? relatedData.items : [];
+  const related = relatedItems.flatMap((item) => {
+    if (!item || typeof item !== "object") return [];
+    const parsed = parseActorProfile(item as Record<string, unknown>);
+    return parsed.staffId && parsed.name ? [parsed] : [];
+  });
+  return {
+    profile: profile ?? (name ? { staffId, name, avatar, description: "", types: [], birthDate: "", detailPath } : null),
+    titles,
+    titlesTotal: Number(pager.totalCount ?? titles.length),
+    hasMoreTitles: pager.hasMore === true,
+    related: related.filter((item) => item.staffId !== staffId),
+  };
 }
 
 export async function playback(subjectId: string, detailPath: string, season = 0, episode = 0): Promise<MoviePlayback> {

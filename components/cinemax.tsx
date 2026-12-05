@@ -23,6 +23,10 @@ export const CINEMAX = {
   white: "#FFFFFF",
   muted: "#A7A7A7",
   green: "#27D962",
+  // Foreground used on top of the red accent and other coloured surfaces.
+  // Unlike `white` (the theme's main text colour, which flips in light
+  // mode), this always stays white.
+  onAccent: "#FFFFFF",
 };
 
 export const posterImages = [
@@ -45,16 +49,16 @@ export function Wordmark({ compact = false }: { compact?: boolean }) {
   return (
     <View style={styles.wordmarkRow}>
       <View style={styles.wordmarkPlay}>
-        <Icon name="play-arrow" size={compact ? 12 : 15} color={CINEMAX.white} />
+        <Icon name="play-arrow" size={compact ? 12 : 15} color={CINEMAX.onAccent} />
       </View>
-      <Text style={[styles.wordmark, compact && styles.wordmarkCompact]}>CINEMAX</Text>
+      <Text style={[styles.wordmark, compact && styles.wordmarkCompact, { color: CINEMAX.white }]}>CINEMAX</Text>
     </View>
   );
 }
 
 export function ScreenShell({ children, edges = ["top"] }: PropsWithChildren<{ edges?: ("top" | "right" | "bottom" | "left")[] }>) {
   return (
-    <View style={styles.screen}>
+    <View style={[styles.screen, { backgroundColor: CINEMAX.bg }]}>
       <SafeAreaView edges={edges} style={styles.safeArea}>
         {children}
       </SafeAreaView>
@@ -75,7 +79,7 @@ export function AppHeader({ title, showBack = false, action }: { title?: string;
           <Icon name="menu" size={24} />
         </Pressable>
       )}
-      {title ? <Text style={styles.headerTitle}>{title}</Text> : <Wordmark />}
+      {title ? <Text style={[styles.headerTitle, { color: CINEMAX.white }]}>{title}</Text> : <Wordmark />}
       <View style={styles.headerSpacer} />
       {action ? (
         <Pressable onPress={action === "search" ? () => router.push("/search" as Href) : action === "more-vert" ? () => router.push("/more" as Href) : undefined} style={styles.iconButton} hitSlop={12}>
@@ -93,10 +97,10 @@ export function AppHeader({ title, showBack = false, action }: { title?: string;
 export function SectionHeader({ title, action = "See all", onPress }: { title: string; action?: string; onPress?: () => void }) {
   return (
     <View style={styles.sectionHeader}>
-      <Text style={styles.sectionTitle}>{title}</Text>
+      <Text style={[styles.sectionTitle, { color: CINEMAX.white }]}>{title}</Text>
       {onPress ? (
         <Pressable onPress={onPress} hitSlop={10}>
-          <Text style={styles.sectionAction}>{action} ›</Text>
+          <Text style={[styles.sectionAction, { color: CINEMAX.white }]}>{action} ›</Text>
         </Pressable>
       ) : null}
     </View>
@@ -107,9 +111,9 @@ export function Chip({ label, active = false, onPress }: { label: string; active
   return (
     <Pressable
       onPress={onPress}
-      style={({ pressed }) => [styles.chip, active && styles.chipActive, pressed && styles.pressed]}
+      style={({ pressed }) => [styles.chip, { backgroundColor: active ? CINEMAX.red : CINEMAX.surfaceRaised }, pressed && styles.pressed]}
     >
-      <Text style={[styles.chipText, active && styles.chipTextActive]}>{label}</Text>
+      <Text style={[styles.chipText, { color: active ? CINEMAX.onAccent : CINEMAX.muted }]}>{label}</Text>
     </Pressable>
   );
 }
@@ -118,9 +122,9 @@ export function PosterCard({ title, meta, image, width = 116, onPress }: { title
   const source = typeof image === "string" ? { uri: image } : image;
   return (
     <Pressable onPress={onPress} style={({ pressed }) => [styles.posterCard, { width }, pressed && styles.pressed]}>
-      <Image source={source} style={[styles.posterImage, { width, height: width * 1.42 }]} />
-      <Text style={styles.posterTitle} numberOfLines={2}>{title}</Text>
-      {meta ? <Text style={styles.posterMeta} numberOfLines={1}>{meta}</Text> : null}
+      <Image source={source} style={[styles.posterImage, { width, height: width * 1.42, backgroundColor: CINEMAX.surface }]} />
+      <Text style={[styles.posterTitle, { color: CINEMAX.white }]} numberOfLines={2}>{title}</Text>
+      {meta ? <Text style={[styles.posterMeta, { color: CINEMAX.muted }]} numberOfLines={1}>{meta}</Text> : null}
     </Pressable>
   );
 }
@@ -144,7 +148,7 @@ export function Hero({ title, subtitle, image, cta = "Watch now", onPress }: { t
         <Text style={styles.heroTitle}>{title}</Text>
         <Text style={styles.heroSubtitle}>{subtitle}</Text>
         <Pressable onPress={onPress} style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}>
-          <Icon name="play-arrow" size={18} color={CINEMAX.white} />
+          <Icon name="play-arrow" size={18} color={CINEMAX.onAccent} />
           <Text style={styles.primaryButtonText}>{cta}</Text>
         </Pressable>
       </View>
@@ -155,19 +159,19 @@ export function Hero({ title, subtitle, image, cta = "Watch now", onPress }: { t
 export function CategoryTile({ label, icon, color = CINEMAX.red, onPress }: { label: string; icon: IconName; color?: string; onPress?: () => void }) {
   return (
     <Pressable onPress={onPress} style={({ pressed }) => [styles.categoryTile, pressed && styles.pressed]}>
-      <View style={[styles.categoryIcon, { backgroundColor: color }]}><Icon name={icon} size={20} color={CINEMAX.white} /></View>
-      <Text style={styles.categoryLabel}>{label}</Text>
+      <View style={[styles.categoryIcon, { backgroundColor: color }]}><Icon name={icon} size={20} color={CINEMAX.onAccent} /></View>
+      <Text style={[styles.categoryLabel, { color: CINEMAX.white }]}>{label}</Text>
     </Pressable>
   );
 }
 
 export function ListRow({ title, subtitle, icon, onPress, danger = false }: { title: string; subtitle?: string; icon: IconName; onPress?: () => void; danger?: boolean }) {
   return (
-    <Pressable onPress={onPress} style={({ pressed }) => [styles.listRow, pressed && styles.pressed]}>
-      <View style={[styles.listIcon, danger && { backgroundColor: "#3A1113" }]}><Icon name={icon} size={21} color={danger ? CINEMAX.red : CINEMAX.white} /></View>
+    <Pressable onPress={onPress} style={({ pressed }) => [styles.listRow, { backgroundColor: CINEMAX.surface }, pressed && styles.pressed]}>
+      <View style={[styles.listIcon, danger && { backgroundColor: "#3A1113" }]}><Icon name={icon} size={21} color={danger ? CINEMAX.red : CINEMAX.onAccent} /></View>
       <View style={styles.listCopy}>
-        <Text style={styles.listTitle}>{title}</Text>
-        {subtitle ? <Text style={styles.listSubtitle}>{subtitle}</Text> : null}
+        <Text style={[styles.listTitle, { color: CINEMAX.white }]}>{title}</Text>
+        {subtitle ? <Text style={[styles.listSubtitle, { color: CINEMAX.muted }]}>{subtitle}</Text> : null}
       </View>
       <Icon name="chevron-right" size={22} color={CINEMAX.muted} />
     </Pressable>
@@ -178,8 +182,8 @@ export function EmptyState({ title, detail, icon = "movie" }: { title: string; d
   return (
     <View style={styles.emptyState}>
       <View style={styles.emptyIcon}><Icon name={icon} size={32} color={CINEMAX.red} /></View>
-      <Text style={styles.emptyTitle}>{title}</Text>
-      <Text style={styles.emptyDetail}>{detail}</Text>
+      <Text style={[styles.emptyTitle, { color: CINEMAX.white }]}>{title}</Text>
+      <Text style={[styles.emptyDetail, { color: CINEMAX.muted }]}>{detail}</Text>
     </View>
   );
 }

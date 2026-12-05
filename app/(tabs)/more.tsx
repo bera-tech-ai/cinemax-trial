@@ -10,7 +10,7 @@ export default function MoreScreen() {
       <AppHeader title="More" action="settings" />
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 30 }}>
         <View style={{ margin: 16, padding: 18, borderRadius: 22, backgroundColor: CINEMAX.surface, flexDirection: "row", alignItems: "center", gap: 14 }}>
-          <View style={{ width: 58, height: 58, borderRadius: 18, backgroundColor: CINEMAX.red, alignItems: "center", justifyContent: "center" }}><Text style={{ color: CINEMAX.white, fontSize: 23, fontWeight: "900" }}>C</Text></View>
+          <View style={{ width: 58, height: 58, borderRadius: 18, backgroundColor: CINEMAX.red, alignItems: "center", justifyContent: "center" }}><Text style={{ color: CINEMAX.onAccent, fontSize: 23, fontWeight: "900" }}>C</Text></View>
           <View><Text style={{ color: CINEMAX.white, fontSize: 18, fontWeight: "900" }}>CINEMAX</Text><Text style={{ color: CINEMAX.muted, fontSize: 12, marginTop: 3 }}>Watch · Read · Listen</Text></View>
         </View>
         <Text style={{ color: CINEMAX.muted, fontSize: 11, fontWeight: "800", letterSpacing: 1.2, marginHorizontal: 16, marginBottom: 10 }}>APP</Text>
