@@ -9,7 +9,9 @@ import { CINEMAX, Icon, ScreenShell } from "@/components/cinemax";
 import { getApiBaseUrl } from "@/constants/oauth";
 import { listHistory, resumePosition, saveProgress } from "@/lib/library";
 import type { HistoryItem } from "@/lib/library";
-import { useMoviePlayback } from "@/lib/moviebox-client";
+import { listDownloads } from "@/lib/downloads";
+import type { DownloadRecord } from "@/lib/downloads";
+import { useMovieDetail, useMoviePlayback } from "@/lib/moviebox-client";
 import type { MovieStream, MovieSubtitle } from "@shared/moviebox";
 
 const PLAYER_REFERER = "https://123movienow.cc/";
@@ -143,6 +145,50 @@ export default function PlayerScreen() {
     return () => { active = false; };
   }, [id, seasonNumber, episodeNumber, isLive]);
 
+  // ---------------------------------------------------------------------------
+  // Next episode + autoplay. The next episode comes from the title's detail
+  // (same season, else the first episode of the next season), falling back to
+  // whatever episodes are already downloaded. A downloaded copy of the next
+  // episode always wins over streaming it.
+  // ---------------------------------------------------------------------------
+  type NextEpisodeTarget = { season: number; episode: number; localUri?: string };
+  const isSeriesEpisode = Boolean(id) && seasonNumber > 0 && !isLive;
+  const detail = useMovieDetail({ subjectId: id }, { enabled: isSeriesEpisode });
+  const [downloadRecords, setDownloadRecords] = useState<DownloadRecord[]>([]);
+  useEffect(() => {
+    if (!isSeriesEpisode) return;
+    let active = true;
+    void listDownloads().then((records) => { if (active) setDownloadRecords(records); }).catch(() => undefined);
+    return () => { active = false; };
+  }, [isSeriesEpisode, id, seasonNumber, episodeNumber]);
+  const nextEpisode: NextEpisodeTarget | null = useMemo(() => {
+    if (!isSeriesEpisode) return null;
+    let target: { season: number; episode: number } | null = null;
+    const data = detail.data;
+    if (data) {
+      const currentList = (data.episodes[String(seasonNumber)] ?? []).map((entry) => entry.number).sort((a, b) => a - b);
+      const inSeason = currentList.find((number) => number > episodeNumber);
+      if (inSeason) {
+        target = { season: seasonNumber, episode: inSeason };
+      } else {
+        const nextSeason = [...data.seasons].sort((a, b) => a.season - b.season).find((entry) => entry.season > seasonNumber && entry.maxEpisode > 0);
+        if (nextSeason) {
+          const list = (data.episodes[String(nextSeason.season)] ?? []).map((entry) => entry.number).sort((a, b) => a - b);
+          target = { season: nextSeason.season, episode: list[0] ?? 1 };
+        }
+      }
+    }
+    if (!target) {
+      const mine = downloadRecords.filter((record) => record.subjectId === id && record.status === "completed" && record.localUri);
+      const found = mine.filter((record) => record.season === seasonNumber && record.episode > episodeNumber).sort((a, b) => a.episode - b.episode)[0]
+        ?? mine.filter((record) => record.season > seasonNumber).sort((a, b) => (a.season - b.season) || (a.episode - b.episode))[0];
+      if (found) target = { season: found.season, episode: found.episode };
+    }
+    if (!target) return null;
+    const local = downloadRecords.find((record) => record.subjectId === id && record.season === target.season && record.episode === target.episode && record.status === "completed" && record.localUri);
+    return { ...target, localUri: local?.localUri };
+  }, [isSeriesEpisode, detail.data, downloadRecords, id, seasonNumber, episodeNumber]);
+
   useEffect(() => {
     let active = true;
     if (!subtitleSourceUrl) return;
@@ -205,6 +251,8 @@ export default function PlayerScreen() {
   const [locked, setLocked] = useState(false);
   const [indicator, setIndicator] = useState<{ kind: "brightness" | "volume" | "seek"; value: number; text: string } | null>(null);
   const [seekFlash, setSeekFlash] = useState<{ side: "left" | "right"; key: number } | null>(null);
+  const [upNext, setUpNext] = useState<{ season: number; episode: number; localUri?: string } | null>(null);
+  const [upNextSeconds, setUpNextSeconds] = useState(5);
   const controlsAnim = useRef(new Animated.Value(1)).current;
   const panelAnim = useRef(new Animated.Value(0)).current;
   const controlsVisibleRef = useRef(true);
@@ -227,6 +275,58 @@ export default function PlayerScreen() {
     controlsVisibleRef.current = false;
     setControlsVisible(false);
   }, []);
+
+  // Navigate to the next episode: the downloaded file when there is one,
+  // otherwise a fresh streamed playback for the new episode.
+  const goNextEpisode = () => {
+    if (!nextEpisode) return;
+    setUpNext(null);
+    saveOnExit();
+    if (nextEpisode.localUri) {
+      router.replace({ pathname: "/player", params: { url: nextEpisode.localUri, title: String(title ?? "Cinemax"), subjectId: id, season: String(nextEpisode.season), episode: String(nextEpisode.episode), live: "0" } });
+    } else {
+      router.replace({ pathname: "/player", params: { subjectId: id, detailPath: String(detailPath ?? ""), title: String(title ?? "Cinemax"), season: String(nextEpisode.season), episode: String(nextEpisode.episode), live: "0" } });
+    }
+  };
+
+  // Autoplay: when an episode ends, offer the next one with a short
+  // countdown; Play now skips the wait, Cancel stays on the ended episode.
+  const nextRef = useRef<{ season: number; episode: number; localUri?: string } | null>(null);
+  useEffect(() => { nextRef.current = nextEpisode; }, [nextEpisode]);
+  useEffect(() => {
+    const subscription = player.addListener("playToEnd", () => {
+      if (nextRef.current && !lockedRef.current) {
+        setUpNext(nextRef.current);
+        setUpNextSeconds(5);
+        pokeControls();
+      }
+    });
+    return () => { subscription.remove(); };
+  }, [player, pokeControls]);
+  useEffect(() => {
+    if (!upNext) return;
+    if (upNextSeconds <= 0) { goNextEpisode(); return; }
+    const timer = setTimeout(() => setUpNextSeconds((seconds) => seconds - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [upNext, upNextSeconds]);
+
+  // Reset per-episode state when navigation swaps in a different episode.
+  const routeKey = `${id}|${seasonNumber}|${episodeNumber}|${directRaw}`;
+  const prevRouteKey = useRef(routeKey);
+  useEffect(() => {
+    if (prevRouteKey.current === routeKey) return;
+    prevRouteKey.current = routeKey;
+    setSelectedStream(null);
+    setSubtitleKey("");
+    subtitleTouched.current = false;
+    setCues([]);
+    setCaption("");
+    setPlayerReady(false);
+    setPlayerError(false);
+    setUiPosition(0);
+    setUpNext(null);
+    lastPosition.current = 0;
+  }, [routeKey]);
 
   useEffect(() => { lockedRef.current = locked; }, [locked]);
   useEffect(() => { panelRef.current = panel; }, [panel]);
@@ -673,6 +773,11 @@ export default function PlayerScreen() {
                     <Icon name="forward-10" size={27} color="#FFFFFF" />
                   </Pressable>
                 ) : null}
+                {!isLive && nextEpisode ? (
+                  <Pressable onPress={() => { goNextEpisode(); }} style={{ width: 52, height: 52, borderRadius: 26, backgroundColor: "rgba(0,0,0,0.45)", alignItems: "center", justifyContent: "center" }}>
+                    <Icon name="skip-next" size={27} color="#FFFFFF" />
+                  </Pressable>
+                ) : null}
               </View>
             </Animated.View>
           ) : null}
@@ -730,6 +835,21 @@ export default function PlayerScreen() {
             </Animated.View>
           ) : null}
           {renderPanel()}
+          {upNext ? (
+            <View style={{ position: "absolute", right: 16, bottom: isFullscreen ? 124 : 108, zIndex: 40, backgroundColor: "rgba(10,10,12,0.94)", borderRadius: 16, padding: 14, width: 252, borderWidth: 1, borderColor: "rgba(255,255,255,0.16)" }}>
+              <Text style={{ color: "#A7A7A7", fontSize: 10, fontWeight: "900", letterSpacing: 1 }}>UP NEXT</Text>
+              <Text style={{ color: "#FFFFFF", fontSize: 14, fontWeight: "800", marginTop: 4 }}>{`Season ${upNext.season} · Episode ${upNext.episode}`}</Text>
+              <Text style={{ color: "#A7A7A7", fontSize: 11, marginTop: 3 }}>Playing in {upNextSeconds}s…</Text>
+              <View style={{ flexDirection: "row", gap: 8, marginTop: 11 }}>
+                <Pressable onPress={() => { goNextEpisode(); }} style={{ flex: 1, backgroundColor: CINEMAX.red, borderRadius: 12, paddingVertical: 9, alignItems: "center" }}>
+                  <Text style={{ color: "#FFFFFF", fontSize: 12, fontWeight: "900" }}>Play now</Text>
+                </Pressable>
+                <Pressable onPress={() => setUpNext(null)} style={{ flex: 1, backgroundColor: "rgba(255,255,255,0.13)", borderRadius: 12, paddingVertical: 9, alignItems: "center" }}>
+                  <Text style={{ color: "#FFFFFF", fontSize: 12, fontWeight: "800" }}>Cancel</Text>
+                </Pressable>
+              </View>
+            </View>
+          ) : null}
         </>
       ) : (
         <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
