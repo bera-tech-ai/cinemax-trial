@@ -1,5 +1,5 @@
 import { useRouter } from "expo-router";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 
 import { AppHeader, Chip, CINEMAX, EmptyState, Icon, ScreenShell } from "@/components/cinemax";
@@ -19,6 +19,19 @@ export default function SportStreamScreen() {
   const [category, setCategory] = useState("All");
   const [status, setStatus] = useState<StatusFilter>("all");
   const [search, setSearch] = useState("");
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 20_000);
+    return () => clearInterval(timer);
+  }, []);
+  const elapsed = (event: SportEvent) => {
+    if (!event.startMs) return "";
+    const totalSec = Math.max(0, Math.floor((now - event.startMs) / 1000));
+    const h = Math.floor(totalSec / 3600);
+    const m = Math.floor((totalSec % 3600) / 60);
+    const s = totalSec % 60;
+    return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+  };
 
   const categories = useMemo(() => ["All", ...new Set(events.map((event) => event.category).filter(Boolean))], [events]);
   const counts = useMemo(() => ({
@@ -79,7 +92,7 @@ export default function SportStreamScreen() {
                   {event.live ? "● Live" : event.ended ? "Finished" : "Upcoming"}
                 </Text>
                 <Text style={{ color: CINEMAX.muted, fontSize: 11, textAlign: "center", marginTop: 3 }}>
-                  {event.date ? `${event.date}${event.time ? ` · ${event.time}` : ""}` : ""}
+                  {event.live && event.startMs ? elapsed(event) : event.date ? `${event.date}${event.time ? ` · ${event.time}` : ""}` : ""}
                 </Text>
                 <View style={{ flexDirection: "row", alignItems: "center", marginTop: 10, gap: 8 }}>
                   <Text style={{ color: CINEMAX.white, fontSize: 14, fontWeight: "800", flex: 1, textAlign: "right" }} numberOfLines={2}>{event.teamA || event.name || event.category}</Text>

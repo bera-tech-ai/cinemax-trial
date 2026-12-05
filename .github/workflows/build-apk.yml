@@ -47,7 +47,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create ui-v8 android/app/build/outputs/apk/release/app-release.apk \
-            --title "Cinemax 1.3.2 — Popular matches on Home, faster posters, in-player server switching" \
-            --notes "Home gains a Popular matches section (today's matches with league, crests, kick-off times and Live/Upcoming status). Posters now load through expo-image with memory+disk caching and the rails only render what is on screen, so catalogues fill in far faster. Live sports: a Servers button in the player switches server mid-stream without leaving the match, for both Sport Stream events and Match Centre channels." \
-          || gh release upload ui-v8 android/app/build/outputs/apk/release/app-release.apk --clobber
+          gh release create ui-v9 android/app/build/outputs/apk/release/app-release.apk \
+            --title "Cinemax 1.3.3 — Sports tabs, date stepper, live timers" \
+            --notes "Sports rebuilt KeithFlix-style: Matches / Highlights / Replays / News tabs; Matches gets league chips and a date stepper (go back a week for results with FT scores, or forward for fixtures); match rows show crests, kick-off times and scores. Sport Stream live cards now show an elapsed timer. Includes everything from 1.3.2 (Popular matches on Home, faster posters, in-player server switching)." \
+          || gh release upload ui-v9 android/app/build/outputs/apk/release/app-release.apk --clobber
