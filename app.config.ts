@@ -115,7 +115,6 @@ const config: ExpoConfig = {
     "expo-router",
     "expo-notifications",
     "expo-media-library",
-    "expo-intent-launcher",
     [
       "expo-audio",
       {
