@@ -1,11 +1,13 @@
 {
-  "version": "1.0.1",
-  "title": "Cinemax 1.0.1",
+  "version": "1.1.0",
+  "title": "Cinemax 1.1.0",
   "notes": [
-    "Improved update detection and version reporting.",
-    "Fixed offline playback for completed Android downloads.",
-    "Added Quick Download, Select All, and bulk episode downloads.",
-    "Improved background download reconciliation and notification behavior."
+    "Pause and resume downloads — resume continues from where it stopped.",
+    "Save downloads to your device in the Cinemax album.",
+    "Subtitles load reliably and English is selected automatically.",
+    "Watch the trailer on the movie page before you play or download.",
+    "Appearance (dark, light, system) now works across the whole app.",
+    "Future updates install from inside the app."
   ],
-  "url": "https://github.com/bera-tech-ai/cinemax-trial/releases"
+  "url": "https://github.com/bera-tech-ai/cinemax-trial/releases/download/ui-v4/app-release.apk"
 }
