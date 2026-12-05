@@ -8,5 +8,34 @@ export default function SportsEventScreen() {
   const router = useRouter();
   const { link, title } = useLocalSearchParams<{ link?: string; title?: string }>();
   const query = trpc.sports.channels.useQuery({ link: String(link ?? "") }, { enabled: Boolean(link) });
-  return <ScreenShell><AppHeader title={String(title ?? "Sports event")} showBack /><ScrollView contentContainerStyle={{ paddingBottom: 30 }}><Text style={{ color: CINEMAX.white, fontSize: 23, fontWeight: "900", paddingHorizontal: 16, paddingTop: 14 }}>{String(title ?? "Live channels")}</Text><Text style={{ color: CINEMAX.muted, fontSize: 13, paddingHorizontal: 16, marginTop: 6 }}>Choose a live feed from the original event-channel service.</Text>{query.isLoading ? <ActivityIndicator color={CINEMAX.red} style={{ marginTop: 25 }} /> : null}{query.isError ? <Text style={{ color: "#FFB8BA", textAlign: "center", margin: 20 }}>No live channel list is available for this event.</Text> : null}{query.data?.map((channel) => <Pressable key={`${channel.name}-${channel.url}`} onPress={() => router.push({ pathname: "/player", params: { url: channel.url, title: `${title ?? "Sports event"} · ${channel.name}`, live: "1" } })} style={({ pressed }) => [{ marginHorizontal: 16, marginTop: 12, padding: 16, borderRadius: 16, backgroundColor: CINEMAX.surface, flexDirection: "row", alignItems: "center", gap: 12 }, pressed && { opacity: 0.72 }]}><View style={{ width: 42, height: 42, borderRadius: 14, backgroundColor: CINEMAX.red, alignItems: "center", justifyContent: "center" }}><Icon name="play-arrow" size={22} color={CINEMAX.onAccent} /></View><View style={{ flex: 1 }}><Text style={{ color: CINEMAX.white, fontWeight: "800" }}>{channel.name}</Text><Text style={{ color: CINEMAX.muted, fontSize: 11, marginTop: 4 }}>Live HLS feed</Text></View><Icon name="chevron-right" size={22} color={CINEMAX.muted} /></Pressable>)}{!query.isLoading && !query.isError && !query.data?.length ? <EmptyState icon="live-tv" title="No channels available" detail="This event currently has no playable feeds." /> : null}</ScrollView></ScreenShell>;
+  const channels = query.data ?? [];
+  return (
+    <ScreenShell>
+      <AppHeader title={String(title ?? "Sports event")} showBack />
+      <ScrollView contentContainerStyle={{ paddingBottom: 30 }}>
+        <View style={{ alignItems: "center", paddingHorizontal: 24, paddingTop: 20 }}>
+          <View style={{ width: 74, height: 74, borderRadius: 37, borderWidth: 2, borderColor: CINEMAX.red, alignItems: "center", justifyContent: "center" }}>
+            <Icon name="sensors" size={32} color={CINEMAX.red} />
+          </View>
+          <Text style={{ color: CINEMAX.white, fontSize: 20, fontWeight: "900", textAlign: "center", marginTop: 14 }}>{channels.length > 1 ? "Multiple Streams Available" : String(title ?? "Live stream")}</Text>
+          {channels.length > 1 ? <Text style={{ color: CINEMAX.white, fontSize: 14, fontWeight: "800", textAlign: "center", marginTop: 5 }}>{String(title ?? "")}</Text> : null}
+          <Text style={{ color: CINEMAX.muted, fontSize: 12, textAlign: "center", marginTop: 5 }}>Choose your preferred stream. Stream stuck or blank? Try another server.</Text>
+        </View>
+        {query.isLoading ? <ActivityIndicator color={CINEMAX.red} style={{ marginTop: 25 }} /> : null}
+        {query.isError ? <Text style={{ color: "#FFB8BA", textAlign: "center", margin: 20 }}>No live channel list is available for this event.</Text> : null}
+        {channels.map((channel) => (
+          <Pressable key={`${channel.name}-${channel.url}`} onPress={() => router.push({ pathname: "/player", params: { url: channel.url, title: `${title ?? "Sports event"} · ${channel.name}`, live: "1" } })} style={({ pressed }) => [{ marginHorizontal: 16, marginTop: 12, padding: 16, borderRadius: 16, backgroundColor: CINEMAX.surface, flexDirection: "row", alignItems: "center", gap: 12 }, pressed && { opacity: 0.72 }]}>
+            <Icon name="format-list-bulleted" size={22} color={CINEMAX.red} />
+            <Text style={{ color: CINEMAX.white, fontWeight: "800", flex: 1 }}>{channel.name}</Text>
+            {channel.tag ? (
+              <View style={{ paddingHorizontal: 9, paddingVertical: 4, borderRadius: 9, backgroundColor: "rgba(255,21,27,0.16)" }}>
+                <Text style={{ color: "#FF6B6F", fontSize: 10, fontWeight: "900" }}>{channel.tag}</Text>
+              </View>
+            ) : null}
+          </Pressable>
+        ))}
+        {!query.isLoading && !query.isError && !channels.length ? <EmptyState icon="live-tv" title="No channels available" detail="This event currently has no playable feeds. Streams usually appear close to the start time." /> : null}
+      </ScrollView>
+    </ScreenShell>
+  );
 }

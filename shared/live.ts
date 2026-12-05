@@ -71,6 +71,7 @@ export type SportEvent = {
   endTime: string;
   links: string;
   linkNames: string[];
+  streamCount: number;
   startMs: number;
   endMs: number;
   live: boolean;

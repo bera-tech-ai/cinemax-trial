@@ -83,13 +83,13 @@ export default function SportsScreen() {
         ) : null}
         {data?.events.length ? (
           <>
-            <SectionHeader title="Live stream events" action={`${data.events.length} listed`} />
+            <SectionHeader title="Live stream events" action="See all" onPress={() => router.push("/sport-stream")} />
             {data.events.slice(0, 12).map((event) => (
               <Pressable key={event.id} onPress={() => event.links && router.push({ pathname: "/sports-event" as never, params: { link: event.links, title: event.teamA && event.teamB ? `${event.teamA} v ${event.teamB}` : event.name || event.category } })} style={({ pressed }) => [{ marginHorizontal: 16, marginBottom: 10, padding: 14, borderRadius: 16, backgroundColor: CINEMAX.surfaceRaised, flexDirection: "row", alignItems: "center", gap: 12 }, pressed && { opacity: 0.72 }]}>
                 <View style={{ width: 38, height: 38, borderRadius: 13, backgroundColor: event.live ? CINEMAX.red : CINEMAX.surface, alignItems: "center", justifyContent: "center" }}><Icon name="sports-soccer" size={20} color={CINEMAX.onAccent} /></View>
                 <View style={{ flex: 1 }}>
                   <Text style={{ color: CINEMAX.white, fontWeight: "800" }}>{event.teamA && event.teamB ? `${event.teamA} v ${event.teamB}` : event.name || event.category}</Text>
-                  <Text style={{ color: event.live ? CINEMAX.red : CINEMAX.muted, fontSize: 11, marginTop: 4 }}>{eventTime(event)}</Text>
+                  <Text style={{ color: event.live ? CINEMAX.red : CINEMAX.muted, fontSize: 11, marginTop: 4 }}>{eventTime(event)}{event.streamCount > 0 ? ` · ${event.streamCount} stream${event.streamCount === 1 ? "" : "s"}` : ""}</Text>
                 </View>
                 <Icon name="chevron-right" size={22} color={CINEMAX.muted} />
               </Pressable>
