@@ -1,13 +1,10 @@
 {
-  "version": "1.1.0",
-  "title": "Cinemax 1.1.0",
+  "version": "1.2.0",
+  "title": "Cinemax 1.2.0",
   "notes": [
-    "Pause and resume downloads — resume continues from where it stopped.",
-    "Save downloads to your device in the Cinemax album.",
-    "Subtitles load reliably and English is selected automatically.",
-    "Watch the trailer on the movie page before you play or download.",
-    "Appearance (dark, light, system) now works across the whole app.",
-    "Future updates install from inside the app."
+    "Next Episode button in the player — jump straight to the next episode.",
+    "Autoplay: when an episode ends, the next one starts automatically.",
+    "Rolls into the next season on its own, and plays the downloaded copy when you have it."
   ],
-  "url": "https://github.com/bera-tech-ai/cinemax-trial/releases/download/ui-v4/app-release.apk"
+  "url": "https://github.com/bera-tech-ai/cinemax-trial/releases/download/ui-v5/app-release.apk"
 }
