@@ -1,108 +1,180 @@
 import { useRouter } from "expo-router";
-import { useMemo } from "react";
-import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native";
+import { useMemo, useState } from "react";
+import { ActivityIndicator, Linking, Pressable, ScrollView, Text, View } from "react-native";
+import { Image as ExpoImage } from "expo-image";
 
-import { AppHeader, CINEMAX, EmptyState, Icon, PosterRail, ScreenShell, SectionHeader, posterImages } from "@/components/cinemax";
-import type { SportEvent, SportMatch } from "@shared/live";
+import { AppHeader, Chip, CINEMAX, EmptyState, Icon, ScreenShell, SectionHeader } from "@/components/cinemax";
+import type { SportClip, SportEvent, SportMatch } from "@shared/live";
+import type { NewsArticle } from "@shared/content";
 import { trpc } from "@/lib/trpc";
 
-function matchTime(match: SportMatch): string { if (!match.startTime) return match.live ? "LIVE NOW" : "Time TBA"; return new Date(match.startTime).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" }); }
+type Tab = "matches" | "highlights" | "replays" | "news";
+
 function eventTime(event: SportEvent): string { return event.live ? "LIVE NOW" : event.date && event.time ? `${event.date} · ${event.time}` : "Upcoming"; }
+function clipDuration(sec: number): string { if (!sec) return ""; const h = Math.floor(sec / 3600); const m = Math.floor((sec % 3600) / 60); const s = sec % 60; return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}` : `${m}:${String(s).padStart(2, "0")}`; }
+function dayLabel(offset: number): string {
+  if (offset === 0) return "Today";
+  if (offset === 1) return "Tomorrow";
+  if (offset === -1) return "Yesterday";
+  const day = new Date();
+  day.setHours(0, 0, 0, 0);
+  day.setDate(day.getDate() + offset);
+  return day.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
+}
 
 export default function SportsScreen() {
   const router = useRouter();
+  const [tab, setTab] = useState<Tab>("matches");
+  const [dayOffset, setDayOffset] = useState(0);
+  const [leagueFilter, setLeagueFilter] = useState("All");
   const query = trpc.sports.home.useQuery(undefined, { staleTime: 60_000, refetchInterval: 60_000 });
   const data = query.data;
   const dayRange = useMemo(() => {
     const start = new Date();
     start.setHours(0, 0, 0, 0);
-    return { startTime: start.getTime(), endTime: start.getTime() + 3 * 86_400_000 };
-  }, []);
-  const dayMatches = trpc.sports.dayMatches.useQuery(dayRange, { staleTime: 60_000, refetchInterval: 60_000 });
+    start.setDate(start.getDate() + dayOffset);
+    return { startTime: start.getTime(), endTime: start.getTime() + 86_400_000 };
+  }, [dayOffset]);
+  const dayMatches = trpc.sports.dayMatches.useQuery(dayRange, { staleTime: 60_000 });
   const leagues = trpc.sports.leagues.useQuery(undefined, { staleTime: 10 * 60 * 1000 });
-  const groups = dayMatches.data ?? [];
+  const newsQuery = trpc.news.list.useQuery(undefined, { staleTime: 5 * 60 * 1000, enabled: tab === "news" });
+  const allGroups = dayMatches.data ?? [];
+  const leagueNames = useMemo(() => ["All", ...allGroups.map((group) => group.league)], [allGroups]);
+  const groups = leagueFilter === "All" ? allGroups : allGroups.filter((group) => group.league === leagueFilter);
   const openStream = (url: string, title: string) => url && router.push({ pathname: "/player", params: { url, title, live: "1" } });
   const openMatch = (match: SportMatch) => router.push({ pathname: "/match/[id]", params: { id: match.id, leagueId: match.leagueId, league: match.league } });
   const openStandings = (leagueId: string, league: string) => leagueId && router.push({ pathname: "/standings/[leagueId]", params: { leagueId, league } });
-  const matchCard = (match: SportMatch) => (
-    <Pressable key={match.id} onPress={() => openMatch(match)} style={({ pressed }) => [{ marginHorizontal: 16, marginBottom: 12, padding: 14, borderRadius: 18, backgroundColor: CINEMAX.surface, borderWidth: match.live ? 1 : 0, borderColor: CINEMAX.red }, pressed && { opacity: 0.72 }]}>
-      <View style={{ flexDirection: "row", alignItems: "center" }}>
-        <Text style={{ color: match.live ? CINEMAX.red : CINEMAX.muted, fontSize: 11, fontWeight: "900", flex: 1 }}>{match.live ? "● LIVE NOW" : match.ended ? "FULL TIME" : matchTime(match)}</Text>
-        <Text style={{ color: CINEMAX.muted, fontSize: 11 }}>{match.league}</Text>
-      </View>
-      <View style={{ flexDirection: "row", alignItems: "center", marginTop: 12, gap: 10 }}>
+
+  const matchRow = (match: SportMatch) => {
+    const time = match.startTime ? new Date(match.startTime).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false }) : "TBA";
+    return (
+      <Pressable key={match.id} onPress={() => openMatch(match)} style={({ pressed }) => [{ marginHorizontal: 16, marginBottom: 10, padding: 13, borderRadius: 16, backgroundColor: CINEMAX.surface, flexDirection: "row", alignItems: "center", borderWidth: match.live ? 1 : 0, borderColor: CINEMAX.red }, pressed && { opacity: 0.72 }]}>
+        <View style={{ width: 54, alignItems: "center" }}>
+          <Text style={{ color: match.live ? CINEMAX.red : CINEMAX.white, fontSize: 12, fontWeight: "900" }}>{match.live ? "● LIVE" : match.ended ? "FT" : time}</Text>
+          <Text style={{ color: CINEMAX.muted, fontSize: 8, fontWeight: "800", letterSpacing: 0.6, marginTop: 3 }}>{match.live ? "NOW" : match.ended ? new Date(match.startTime).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" }).toUpperCase() : "UPCOMING"}</Text>
+        </View>
+        <View style={{ width: 1, alignSelf: "stretch", backgroundColor: CINEMAX.border, marginHorizontal: 11 }} />
         <View style={{ flex: 1 }}>
-          <Text style={{ color: CINEMAX.white, fontSize: 14, fontWeight: "800" }}>{match.team1.name || "Home"}</Text>
-          <Text style={{ color: CINEMAX.white, fontSize: 14, fontWeight: "800", marginTop: 7 }}>{match.team2.name || "Away"}</Text>
+          {[{ team: match.team1 }, { team: match.team2 }].map(({ team }, index) => (
+            <View key={index} style={{ flexDirection: "row", alignItems: "center", gap: 9, marginTop: index === 0 ? 0 : 8 }}>
+              {team.avatar ? <ExpoImage source={{ uri: team.avatar }} style={{ width: 22, height: 22, borderRadius: 11 }} contentFit="contain" cachePolicy="memory-disk" /> : <Icon name="sports-soccer" size={18} color={CINEMAX.muted} />}
+              <Text style={{ color: CINEMAX.white, fontSize: 13, fontWeight: "700", flex: 1 }} numberOfLines={1}>{team.name || (index === 0 ? "Home" : "Away")}</Text>
+              <Text style={{ color: CINEMAX.white, fontSize: 13, fontWeight: "900" }}>{match.live || match.ended ? team.score || "0" : "–"}</Text>
+            </View>
+          ))}
         </View>
-        <View style={{ alignItems: "flex-end" }}>
-          <Text style={{ color: CINEMAX.white, fontWeight: "900" }}>{match.team1.score || "–"}</Text>
-          <Text style={{ color: CINEMAX.white, fontWeight: "900", marginTop: 7 }}>{match.team2.score || "–"}</Text>
+      </Pressable>
+    );
+  };
+
+  const clipCard = (clip: SportClip, kind: string) => (
+    <Pressable key={clip.id} onPress={() => openStream(clip.url, clip.title)} style={({ pressed }) => [{ marginHorizontal: 16, marginBottom: 14 }, pressed && { opacity: 0.75 }]}>
+      <View style={{ borderRadius: 18, overflow: "hidden", backgroundColor: CINEMAX.surface }}>
+        {clip.cover ? <ExpoImage source={{ uri: clip.cover }} style={{ width: "100%", height: 190 }} contentFit="cover" cachePolicy="memory-disk" /> : <View style={{ width: "100%", height: 190, backgroundColor: CINEMAX.surfaceRaised }} />}
+        <View style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, alignItems: "center", justifyContent: "center" }}>
+          <View style={{ width: 52, height: 52, borderRadius: 26, backgroundColor: "rgba(0,0,0,0.55)", alignItems: "center", justifyContent: "center" }}><Icon name="play-arrow" size={28} color="#FFFFFF" /></View>
         </View>
-        <Icon name="chevron-right" size={24} color={CINEMAX.muted} />
+        {clip.durationSec ? <View style={{ position: "absolute", right: 10, bottom: 10, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8, backgroundColor: "rgba(0,0,0,0.75)" }}><Text style={{ color: "#FFFFFF", fontSize: 11, fontWeight: "800" }}>{clipDuration(clip.durationSec)}</Text></View> : null}
       </View>
+      <Text style={{ color: CINEMAX.white, fontSize: 14, fontWeight: "800", marginTop: 9 }} numberOfLines={2}>{clip.title || kind}</Text>
+      <Text style={{ color: CINEMAX.muted, fontSize: 11, marginTop: 3 }}>{clip.source || "GoalNivo"}</Text>
     </Pressable>
   );
+
+  const tabs: { key: Tab; label: string }[] = [
+    { key: "matches", label: "Matches" },
+    { key: "highlights", label: "Highlights" },
+    { key: "replays", label: "Replays" },
+    { key: "news", label: "News" },
+  ];
+
   return (
     <ScreenShell>
       <AppHeader title="Football & Sports" showBack action="search" />
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 30 }}>
-        <View style={{ marginHorizontal: 16, marginTop: 8, padding: 18, borderRadius: 22, backgroundColor: CINEMAX.surface }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
-            <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: CINEMAX.red }} />
-            <Text style={{ color: CINEMAX.red, fontSize: 11, fontWeight: "900", letterSpacing: 1 }}>GOALNIVO LIVE</Text>
-          </View>
-          <Text style={{ color: CINEMAX.white, fontSize: 24, fontWeight: "900", marginTop: 8 }}>Every match. One place.</Text>
-          <Text style={{ color: CINEMAX.muted, fontSize: 12, lineHeight: 18, marginTop: 5 }}>Fixtures, live scores, match stats, lineups, league tables and live channels — tap any match for its full match centre.</Text>
+        <View style={{ flexDirection: "row", marginHorizontal: 16, marginTop: 10, padding: 4, borderRadius: 18, backgroundColor: CINEMAX.surfaceRaised }}>
+          {tabs.map((item) => (
+            <Pressable key={item.key} onPress={() => setTab(item.key)} style={{ flex: 1, paddingVertical: 9, borderRadius: 14, alignItems: "center", backgroundColor: tab === item.key ? "#FFFFFF" : "transparent" }}>
+              <Text style={{ color: tab === item.key ? "#111111" : CINEMAX.muted, fontSize: 12, fontWeight: "900" }}>{item.label}</Text>
+            </Pressable>
+          ))}
         </View>
-        {query.isLoading && dayMatches.isLoading ? <ActivityIndicator color={CINEMAX.red} style={{ marginTop: 22 }} /> : null}
-        {query.isError && dayMatches.isError ? <Text style={{ color: "#FFB8BA", textAlign: "center", margin: 18 }}>Sports data is temporarily unavailable.</Text> : null}
-        {(leagues.data ?? []).filter((league) => league.id && league.id !== "0").length ? (
+
+        {tab === "matches" ? (
           <>
-            <SectionHeader title="League tables" action="" />
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: 16 }}>
-              {(leagues.data ?? []).filter((league) => league.id && league.id !== "0").map((league) => (
-                <Pressable key={league.id} onPress={() => openStandings(league.id, league.name)} style={({ pressed }) => [{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 13, paddingVertical: 9, borderRadius: 16, backgroundColor: CINEMAX.surface }, pressed && { opacity: 0.72 }]}>
-                  <Icon name="emoji-events" size={15} color={CINEMAX.red} />
-                  <Text style={{ color: CINEMAX.white, fontSize: 12, fontWeight: "800" }}>{league.name}</Text>
-                </Pressable>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: 16, paddingTop: 14 }}>
+              {leagueNames.map((name) => (
+                <Chip key={name} label={name} active={leagueFilter === name} onPress={() => setLeagueFilter(name)} />
+              ))}
+              {(leagues.data ?? []).filter((league) => league.id && league.id !== "0").slice(0, 4).map((league) => (
+                <Chip key={`table-${league.id}`} label={`${league.name} table`} onPress={() => openStandings(league.id, league.name)} />
               ))}
             </ScrollView>
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 14, marginTop: 14 }}>
+              <Pressable onPress={() => setDayOffset((value) => Math.max(-7, value - 1))} hitSlop={10} style={{ width: 34, height: 34, borderRadius: 17, backgroundColor: CINEMAX.surface, alignItems: "center", justifyContent: "center" }}><Icon name="chevron-left" size={20} color={CINEMAX.white} /></Pressable>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 7, paddingHorizontal: 16, paddingVertical: 9, borderRadius: 16, backgroundColor: "#FFFFFF" }}>
+                <Icon name="calendar-month" size={16} color="#111111" />
+                <Text style={{ color: "#111111", fontSize: 12, fontWeight: "900" }}>{dayLabel(dayOffset)}</Text>
+              </View>
+              <Pressable onPress={() => setDayOffset((value) => Math.min(7, value + 1))} hitSlop={10} style={{ width: 34, height: 34, borderRadius: 17, backgroundColor: CINEMAX.surface, alignItems: "center", justifyContent: "center" }}><Icon name="chevron-right" size={20} color={CINEMAX.white} /></Pressable>
+            </View>
+            {dayMatches.isLoading ? <ActivityIndicator color={CINEMAX.red} style={{ marginTop: 22 }} /> : null}
+            {groups.length ? groups.map((group) => (
+              <View key={`${group.league}-${group.leagueId}`}>
+                <SectionHeader title={group.league} action="Table" onPress={() => openStandings(group.leagueId, group.league)} />
+                {group.matches.slice(0, 20).map(matchRow)}
+              </View>
+            )) : !dayMatches.isLoading ? <EmptyState icon="sports-soccer" title="No matches this day" detail="Try another date, or check the live stream events below." /> : null}
+            {data?.events.length ? (
+              <>
+                <SectionHeader title="Live stream events" action="See all" onPress={() => router.push("/sport-stream")} />
+                {data.events.slice(0, 8).map((event) => (
+                  <Pressable key={event.id} onPress={() => event.links && router.push({ pathname: "/sports-event" as never, params: { link: event.links, title: event.teamA && event.teamB ? `${event.teamA} v ${event.teamB}` : event.name || event.category } })} style={({ pressed }) => [{ marginHorizontal: 16, marginBottom: 10, padding: 14, borderRadius: 16, backgroundColor: CINEMAX.surfaceRaised, flexDirection: "row", alignItems: "center", gap: 12 }, pressed && { opacity: 0.72 }]}>
+                    <View style={{ width: 38, height: 38, borderRadius: 13, backgroundColor: event.live ? CINEMAX.red : CINEMAX.surface, alignItems: "center", justifyContent: "center" }}><Icon name="sports-soccer" size={20} color={CINEMAX.onAccent} /></View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ color: CINEMAX.white, fontWeight: "800" }}>{event.teamA && event.teamB ? `${event.teamA} v ${event.teamB}` : event.name || event.category}</Text>
+                      <Text style={{ color: event.live ? CINEMAX.red : CINEMAX.muted, fontSize: 11, marginTop: 4 }}>{eventTime(event)}{event.streamCount > 0 ? ` · ${event.streamCount} stream${event.streamCount === 1 ? "" : "s"}` : ""}</Text>
+                    </View>
+                    <Icon name="chevron-right" size={22} color={CINEMAX.muted} />
+                  </Pressable>
+                ))}
+              </>
+            ) : null}
           </>
         ) : null}
-        {groups.length ? groups.map((group) => (
-          <View key={`${group.league}-${group.leagueId}`}>
-            <SectionHeader title={group.league} action="Table" onPress={() => openStandings(group.leagueId, group.league)} />
-            {group.matches.slice(0, 10).map(matchCard)}
-          </View>
-        )) : data?.matches.length ? (
+
+        {tab === "highlights" ? (
           <>
-            <SectionHeader title="Matches" action={`${data.matches.length} today`} />
-            {data.matches.slice(0, 20).map(matchCard)}
+            {query.isLoading ? <ActivityIndicator color={CINEMAX.red} style={{ marginTop: 22 }} /> : null}
+            <View style={{ marginTop: 16 }}>{(data?.highlights ?? []).map((clip) => clipCard(clip, "Football highlight"))}</View>
+            {!query.isLoading && !data?.highlights.length ? <EmptyState icon="highlight" title="No highlights yet" detail="Match highlights will appear here after games are played." /> : null}
           </>
         ) : null}
-        {data?.events.length ? (
+
+        {tab === "replays" ? (
           <>
-            <SectionHeader title="Live stream events" action="See all" onPress={() => router.push("/sport-stream")} />
-            {data.events.slice(0, 12).map((event) => (
-              <Pressable key={event.id} onPress={() => event.links && router.push({ pathname: "/sports-event" as never, params: { link: event.links, title: event.teamA && event.teamB ? `${event.teamA} v ${event.teamB}` : event.name || event.category } })} style={({ pressed }) => [{ marginHorizontal: 16, marginBottom: 10, padding: 14, borderRadius: 16, backgroundColor: CINEMAX.surfaceRaised, flexDirection: "row", alignItems: "center", gap: 12 }, pressed && { opacity: 0.72 }]}>
-                <View style={{ width: 38, height: 38, borderRadius: 13, backgroundColor: event.live ? CINEMAX.red : CINEMAX.surface, alignItems: "center", justifyContent: "center" }}><Icon name="sports-soccer" size={20} color={CINEMAX.onAccent} /></View>
+            {query.isLoading ? <ActivityIndicator color={CINEMAX.red} style={{ marginTop: 22 }} /> : null}
+            <View style={{ marginTop: 16 }}>{(data?.replays ?? []).map((clip) => clipCard(clip, "Full match replay"))}</View>
+            {!query.isLoading && !data?.replays.length ? <EmptyState icon="replay" title="No replays yet" detail="Full match replays will appear here after big games." /> : null}
+          </>
+        ) : null}
+
+        {tab === "news" ? (
+          <>
+            {newsQuery.isLoading ? <ActivityIndicator color={CINEMAX.red} style={{ marginTop: 22 }} /> : null}
+            {(newsQuery.data ?? []).map((article: NewsArticle) => (
+              <Pressable key={article.id} onPress={() => void Linking.openURL(article.href)} style={({ pressed }) => [{ marginHorizontal: 16, marginTop: 12, padding: 10, borderRadius: 17, backgroundColor: CINEMAX.surface, flexDirection: "row", gap: 12 }, pressed && { opacity: 0.72 }]}>
                 <View style={{ flex: 1 }}>
-                  <Text style={{ color: CINEMAX.white, fontWeight: "800" }}>{event.teamA && event.teamB ? `${event.teamA} v ${event.teamB}` : event.name || event.category}</Text>
-                  <Text style={{ color: event.live ? CINEMAX.red : CINEMAX.muted, fontSize: 11, marginTop: 4 }}>{eventTime(event)}{event.streamCount > 0 ? ` · ${event.streamCount} stream${event.streamCount === 1 ? "" : "s"}` : ""}</Text>
+                  <Text style={{ color: CINEMAX.white, fontSize: 15, lineHeight: 20, fontWeight: "900" }} numberOfLines={3}>{article.title}</Text>
+                  <Text style={{ color: CINEMAX.muted, fontSize: 12, lineHeight: 17, marginTop: 7 }} numberOfLines={3}>{article.summary}</Text>
+                  <Text style={{ color: CINEMAX.red, fontSize: 11, fontWeight: "800", marginTop: 9 }}>{article.age} · Read on GoalNivo</Text>
                 </View>
-                <Icon name="chevron-right" size={22} color={CINEMAX.muted} />
+                {article.image ? <ExpoImage source={{ uri: article.image }} style={{ width: 104, height: 104, borderRadius: 13, backgroundColor: CINEMAX.surfaceRaised }} contentFit="cover" cachePolicy="memory-disk" /> : <Icon name="chevron-right" size={22} color={CINEMAX.muted} />}
               </Pressable>
             ))}
+            {!newsQuery.isLoading && !newsQuery.data?.length ? <EmptyState icon="public" title="No news yet" detail="GoalNivo did not return any current stories." /> : null}
           </>
         ) : null}
-        {data?.highlights.length ? (
-          <>
-            <SectionHeader title="Highlights" action="" />
-            <PosterRail items={data.highlights.slice(0, 12).map((clip) => ({ id: clip.id, title: clip.title || "Football highlight", meta: clip.source || "GoalNivo", image: clip.cover || posterImages[2] }))} onPress={(item) => item.id && openStream(data.highlights.find((clip) => clip.id === item.id)?.url || "", item.title)} />
-          </>
-        ) : null}
-        {!query.isLoading && !dayMatches.isLoading && !groups.length && !data?.matches.length && !data?.events.length && !data?.highlights.length && !query.isError ? <EmptyState icon="sports-soccer" title="No sports data" detail="The live sports providers did not return any current matches or events." /> : null}
       </ScrollView>
     </ScreenShell>
   );
