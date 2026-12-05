@@ -47,7 +47,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create ui-v5 android/app/build/outputs/apk/release/app-release.apk \
-            --title "Cinemax — direct catalog (no server needed) + new player & downloads UI" \
-            --notes "The app now fetches the movie catalog directly from the provider (home, trending, search, detail, playback, subtitles) with automatic fallback to the Cinemax server when a server URL is configured — no Manus URL required for movies. All errors are branded Cinemax. Includes the MovieBox-style sliding player and the series-folder Downloads redesign." \
-          || gh release upload ui-v2 android/app/build/outputs/apk/release/app-release.apk --clobber
+          gh release create ui-v6 android/app/build/outputs/apk/release/app-release.apk \
+            --title "Cinemax 1.3.0 — sports match centre, actor pages, Shorts" \
+            --notes "Sports: live stream host fixed, matches grouped by league, full Match Centre (watch, events, stats, lineups, H2H, commentary) and league tables. Movies: cast & crew on the details page leading to actor pages with bio, filmography and related actors. Explore gains Shorts (vertical short dramas) and Categories. Novel reader gains recommendations. The new sports/actor/shorts endpoints live on the Cinemax server — the server must be redeployed (Manus) for them to light up." \
+          || gh release upload ui-v6 android/app/build/outputs/apk/release/app-release.apk --clobber
