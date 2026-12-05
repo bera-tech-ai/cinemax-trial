@@ -47,7 +47,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create ui-v12 android/app/build/outputs/apk/release/app-release.apk \
-            --title "Cinemax 1.3.6 — player fixes: ghost controls, episode title, landscape jumps" \
-            --notes "Fixed three player bugs: (1) the video player's built-in Android controls were showing on top of Cinemax's own (double play buttons, double seek bars) — now switched off; (2) the header could show a previous episode's name after pressing Next — it now always shows the series title with the correct S/E tag; (3) pressing Next no longer flips to portrait first — landscape is kept across episode jumps. Includes everything from 1.3.5 (honest live-server lists, full-catalogue Search)." \
-          || gh release upload ui-v12 android/app/build/outputs/apk/release/app-release.apk --clobber
+          gh release create ui-v13 android/app/build/outputs/apk/release/app-release.apk \
+            --title "Cinemax 1.3.7 — Match Centre finds the server list for every match" \
+            --notes "Fixed: some matches (e.g. Manchester United) showed only one channel in Match Centre instead of the full server list. The two sports feeds name teams differently ('Manchester United' vs 'Man Utd'), so the app failed to match the fixture to its stream list. Matching is now name-aware (abbreviations, nicknames, short forms) with guards against matching the wrong club. Includes 1.3.6 player fixes and 1.3.5 (honest server lists, full-catalogue Search)." \
+          || gh release upload ui-v13 android/app/build/outputs/apk/release/app-release.apk --clobber
