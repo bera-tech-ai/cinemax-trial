@@ -1,10 +1,1 @@
-{
-  "version": "1.2.0",
-  "title": "Cinemax 1.2.0",
-  "notes": [
-    "Next Episode button in the player — jump straight to the next episode.",
-    "Autoplay: when an episode ends, the next one starts automatically.",
-    "Rolls into the next season on its own, and plays the downloaded copy when you have it."
-  ],
-  "url": "https://github.com/bera-tech-ai/cinemax-trial/releases/download/ui-v5/app-release.apk"
-}
+{"notes":["Sports fixed: live streams load again, matches grouped by league, and a full Match Centre — watch, events, stats, lineups, head-to-head, commentary — plus league tables.","Movies: cast & crew on every title, leading to actor pages with bio, filmography and related actors.","Explore gains Shorts (vertical short dramas) and Categories; the novel reader now recommends similar books.","Note: these features need the latest server — if Sports looks empty, the server redeploy (Manus) has not finished yet."],"title":"Cinemax 1.3.0","url":"https://github.com/bera-tech-ai/cinemax-trial/releases/download/ui-v6/app-release.apk","version":"1.3.0"}
