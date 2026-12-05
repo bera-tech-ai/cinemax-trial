@@ -99,10 +99,19 @@ export function useMoviePlayback(input: { subjectId: string; detailPath: string;
 }
 
 export function fetchMoviePlayback(input: { subjectId: string; detailPath: string; season: number; episode: number }): Promise<MoviePlayback> {
-  return withFallback(
-    () => direct.playback(input.subjectId, input.detailPath, input.season, input.episode),
-    (client) => client.moviebox.playback.query(input),
-  );
+  // Hard cap: resolving a stream must never spin forever (a slow provider
+  // lookup once left "Preparing download…" hanging for minutes). With the
+  // fast probing on both paths, healthy lookups land in a few seconds.
+  const timeout = new Promise<never>((_, reject) => {
+    setTimeout(() => reject(new Error("Preparing took too long — the provider is slow right now. Please try again.")), 35_000);
+  });
+  return Promise.race([
+    withFallback(
+      () => direct.playback(input.subjectId, input.detailPath, input.season, input.episode),
+      (client) => client.moviebox.playback.query(input),
+    ),
+    timeout,
+  ]);
 }
 
 export function useActorPage(input: { staffId: string; name: string; page: number; perPage: number; detailPath: string; avatar: string }, options?: Options<ActorPage>) {

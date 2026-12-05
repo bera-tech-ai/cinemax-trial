@@ -62,7 +62,7 @@ const publicRuntime = {
 const config: ExpoConfig = {
   name: env.appName,
   slug: env.appSlug,
-  version: "1.3.3",
+  version: "1.3.4",
   extra: {
     ...publicRuntime,
     eas: {
@@ -89,7 +89,7 @@ const config: ExpoConfig = {
     },
     predictiveBackGestureEnabled: false,
     package: env.androidPackage,
-    versionCode: 7,
+    versionCode: 8,
     permissions: ["POST_NOTIFICATIONS", "android.permission.DOWNLOAD_WITHOUT_NOTIFICATION", "WAKE_LOCK", "FOREGROUND_SERVICE", "FOREGROUND_SERVICE_MEDIA_PLAYBACK", "FOREGROUND_SERVICE_DATA_SYNC", "REQUEST_INSTALL_PACKAGES"],
     intentFilters: [
       {

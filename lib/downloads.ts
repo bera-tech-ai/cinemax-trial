@@ -5,6 +5,7 @@ import * as MediaLibrary from "expo-media-library/legacy";
 import { Platform } from "react-native";
 
 import type { MovieSubtitle } from "@shared/moviebox";
+import { getApiBaseUrl } from "@/constants/oauth";
 import { notifyDownloadComplete, requestNotificationPermission } from "@/lib/notifications";
 import { getSettings } from "@/lib/library";
 import { cancelBackgroundDownload, clearBackgroundDownloadRecordMapping, getBackgroundDownloadIdForRecord, getBackgroundDownloadStatus, isBackgroundDownloadSupported, pauseBackgroundDownload, resumeBackgroundDownload, setBackgroundDownloadNotificationsEnabled, startBackgroundDownload } from "@/modules/cinemax-background-download";
@@ -313,6 +314,11 @@ async function runNativeRecord(record: DownloadRecord, subtitleUrls: string[] = 
     completionUrl: Linking.createURL("downloads"),
     recordId: record.id,
     notificationsEnabled: settings.notifications,
+    // Lets the native engine heal an expired download link on its own: when
+    // the CDN rejects the stored URL (403/410), it re-resolves a fresh one
+    // from the Cinemax server for the same title/episode/quality and
+    // continues from the byte it already has — the KeithFlix behaviour.
+    refreshJson: getApiBaseUrl() ? JSON.stringify({ apiBase: getApiBaseUrl(), subjectId: record.subjectId, detailPath: record.detailPath, season: record.season, episode: record.episode, quality: record.quality }) : undefined,
   });
   if (!started) return null;
   const nativeSubtitleRecordIds: string[] = [];

@@ -121,11 +121,11 @@ function withQuery(base: string, path: string, params?: Record<string, string | 
   return url.toString();
 }
 
-async function request(url: string, init: RequestInit = {}, attempts = 3): Promise<Response> {
+async function request(url: string, init: RequestInit = {}, attempts = 3, timeoutMs = REQUEST_TIMEOUT_MS): Promise<Response> {
   let lastError: unknown;
   for (let attempt = 0; attempt <= attempts; attempt += 1) {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    const timeout = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const response = await fetch(url, { ...init, signal: controller.signal });
       if (![408, 429, 500, 502, 503, 504].includes(response.status) || attempt === attempts) return response;
@@ -170,14 +170,14 @@ async function ensureLegacySession(force = false): Promise<void> {
   requestCount = 0;
 }
 
-async function legacyGet(path: string, params?: Record<string, string | number | undefined>, referer?: string, retrySession = true): Promise<Record<string, unknown>> {
+async function legacyGet(path: string, params?: Record<string, string | number | undefined>, referer?: string, retrySession = true, timeoutMs = REQUEST_TIMEOUT_MS): Promise<Record<string, unknown>> {
   await ensureLegacySession();
   requestCount += 1;
-  const response = await request(withQuery(API_BASE, path, params), { headers: legacyHeaders(referer) });
+  const response = await request(withQuery(API_BASE, path, params), { headers: legacyHeaders(referer) }, 3, timeoutMs);
   mergeCookies(response);
   if ((response.status === 401 || response.status === 403) && retrySession) {
     await ensureLegacySession(true);
-    return legacyGet(path, params, referer, false);
+    return legacyGet(path, params, referer, false, timeoutMs);
   }
   return unwrap(await jsonResponse(response, BRAND), BRAND);
 }
@@ -244,7 +244,7 @@ async function ensureBffToken(force = false): Promise<string> {
 async function bffGet(path: string, params?: Record<string, string | number | undefined>): Promise<Record<string, unknown>> {
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const token = await ensureBffToken(attempt > 0);
-    const response = await request(withQuery(BFF_BASE, path, params), { headers: { ...bffHeaders(), authorization: `Bearer ${token}` } });
+    const response = await request(withQuery(BFF_BASE, path, params), { headers: { ...bffHeaders(), authorization: `Bearer ${token}` } }, 1, 12_000);
     if ((response.status === 401 || response.status === 403) && attempt === 0) continue;
     return unwrap(await jsonResponse(response, BRAND), BRAND);
   }
@@ -258,7 +258,7 @@ export async function bffPost(path: string, body: Record<string, unknown>): Prom
       method: "POST",
       headers: { ...bffHeaders(), authorization: `Bearer ${token}`, "content-type": "application/json" },
       body: JSON.stringify(body),
-    });
+    }, 1, 12_000);
     if ((response.status === 400 || response.status === 401 || response.status === 403) && attempt === 0) continue;
     return unwrap(await jsonResponse(response, BRAND), BRAND);
   }
@@ -479,6 +479,42 @@ function randomUuid(): string {
   });
 }
 
+let lastGoodPlaybackHost = "";
+
+async function probePlaybackHost(host: string, subjectId: string, resolvedPath: string, season: number, episode: number): Promise<MovieStream[]> {
+  const pageUrl = withQuery(host, `/spa/videoPlayPage/movies/${resolvedPath}`, { id: subjectId, detailSe: season || undefined, detailEp: episode || undefined, lang: "en" });
+  const probePath = async (path: string): Promise<MovieStream[]> => {
+    try {
+      const response = await request(withQuery(host, path, { subjectId, se: season, ep: episode, detailPath: resolvedPath, _: Date.now() }), { headers: { ...bffPlayHeaders(pageUrl, true), cookie: `uuid=${randomUuid()}` } }, 0, 6_000);
+      if (!response.ok) return [];
+      const data = unwrap(await jsonResponse(response, BRAND), BRAND);
+      return parseStreams(data);
+    } catch { return []; }
+  };
+  const results = await Promise.all(PLAYBACK_PATHS.map(probePath));
+  return results.find((list) => list.length > 0) ?? [];
+}
+
+async function probeAllHosts(subjectId: string, resolvedPath: string, season: number, episode: number): Promise<MovieStream[]> {
+  const orderedHosts = lastGoodPlaybackHost && PLAYBACK_HOSTS.includes(lastGoodPlaybackHost)
+    ? [lastGoodPlaybackHost, ...PLAYBACK_HOSTS.filter((host) => host !== lastGoodPlaybackHost)]
+    : PLAYBACK_HOSTS;
+  let streams: MovieStream[] = await probePlaybackHost(orderedHosts[0], subjectId, resolvedPath, season, episode);
+  if (streams.length) {
+    lastGoodPlaybackHost = orderedHosts[0];
+    return streams;
+  }
+  if (orderedHosts.length > 1) {
+    const probed = await Promise.all(orderedHosts.slice(1).map((host) => probePlaybackHost(host, subjectId, resolvedPath, season, episode)));
+    const hit = probed.findIndex((list) => list.length > 0);
+    if (hit >= 0) {
+      lastGoodPlaybackHost = orderedHosts[hit + 1];
+      return probed[hit];
+    }
+  }
+  return [];
+}
+
 export async function playback(subjectId: string, detailPath: string, season = 0, episode = 0): Promise<MoviePlayback> {
   let resolvedPath = detailPath;
   if (!resolvedPath) {
@@ -487,22 +523,16 @@ export async function playback(subjectId: string, detailPath: string, season = 0
     resolvedPath = text(subject?.detailPath);
   }
   let streams: MovieStream[] = [];
-  for (const host of PLAYBACK_HOSTS) {
-    const pageUrl = withQuery(host, `/spa/videoPlayPage/movies/${resolvedPath}`, { id: subjectId, detailSe: season || undefined, detailEp: episode || undefined, lang: "en" });
-    for (const path of PLAYBACK_PATHS) {
-      try {
-        const response = await request(withQuery(host, path, { subjectId, se: season, ep: episode, detailPath: resolvedPath, _: Date.now() }), { headers: { ...bffPlayHeaders(pageUrl, true), cookie: `uuid=${randomUuid()}` } });
-        if (!response.ok) continue;
-        const data = unwrap(await jsonResponse(response, BRAND), BRAND);
-        streams = parseStreams(data);
-        if (streams.length) break;
-      } catch { /* Try the next host/path like the Android client. */ }
-    }
-    if (streams.length) break;
+  if (season === 0 && episode > 0) {
+    streams = await probeAllHosts(subjectId, resolvedPath, 0, 0);
+    if (!streams.length) streams = await probeAllHosts(subjectId, resolvedPath, season, episode);
+  } else {
+    streams = await probeAllHosts(subjectId, resolvedPath, season, episode);
+    if (!streams.length && (season > 0 || episode > 0)) streams = await probeAllHosts(subjectId, resolvedPath, 0, 0);
   }
   if (!streams.length) {
     for (const path of ["/wefeed-h5-bff/web/subject/play", "/wefeed-h5-bff/web/subject/download"]) {
-      try { streams = parseStreams(await legacyGet(path, { subjectId, se: season, ep: episode, _: Date.now() }, `${API_BASE}/movies/${resolvedPath}`)); if (streams.length) break; } catch { /* Try fallback. */ }
+      try { streams = parseStreams(await legacyGet(path, { subjectId, se: season, ep: episode, _: Date.now() }, `${API_BASE}/movies/${resolvedPath}`, true, 12_000)); if (streams.length) break; } catch { /* Try fallback. */ }
     }
   }
   if (!streams.length) throw new Error("No video is available for this title.");
