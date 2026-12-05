@@ -57,6 +57,17 @@ export function useMovieHome(options?: Options<MovieHome>) {
   });
 }
 
+export function useMovieTrending(input: { page: number; perPage: number }, options?: Options<MovieTitle[]>) {
+  return useQuery<MovieTitle[], Error>({
+    queryKey: ["cinemax", "trending", input.page, input.perPage],
+    queryFn: () => withFallback(
+      () => direct.trending(input.page, input.perPage),
+      (client) => client.moviebox.trending.query(input),
+    ),
+    ...options,
+  });
+}
+
 export function useMovieSearch(input: { keyword: string; page: number; perPage: number }, options?: Options<MovieTitle[]>) {
   return useQuery<MovieTitle[], Error>({
     queryKey: ["cinemax", "search", input.keyword, input.page, input.perPage],

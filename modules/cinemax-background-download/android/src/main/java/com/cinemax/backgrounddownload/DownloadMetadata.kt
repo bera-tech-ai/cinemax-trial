@@ -6,6 +6,15 @@ internal object DownloadMetadata {
   const val QUEUE_ITEMS = "queued-download-items"
   const val ACTIVE_QUEUE_DOWNLOAD_ID = "active-queue-download-id"
 
+  // Pausable engine state (per download id).
+  const val NEXT_ID = "engine-next-id"
+  fun statusKey(id: Long): String = "engine-status-$id"
+  fun urlKey(id: Long): String = "engine-url-$id"
+  fun filenameKey(id: Long): String = "engine-filename-$id"
+  fun totalKey(id: Long): String = "engine-total-$id"
+  fun reasonKey(id: Long): String = "engine-reason-$id"
+  fun headersKey(id: Long): String = "engine-headers-$id"
+
   fun recordIdKey(recordId: String): String = "native-id-$recordId"
   fun completionUrlKey(id: Long): String = "completion-url-$id"
   fun titleKey(id: Long): String = "title-$id"

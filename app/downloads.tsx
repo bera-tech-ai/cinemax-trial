@@ -5,7 +5,7 @@ import * as FileSystem from "expo-file-system/legacy";
 
 import { AppHeader, CINEMAX, EmptyState, Icon, ScreenShell } from "@/components/cinemax";
 import { isBackgroundDownloadSupported } from "@/modules/cinemax-background-download";
-import { listDownloads, pauseDownload, removeDownload, retryDownload, resumeDownload, type DownloadRecord } from "@/lib/downloads";
+import { listDownloads, pauseDownload, removeDownload, retryDownload, resumeDownload, saveDownloadToDevice, type DownloadRecord } from "@/lib/downloads";
 
 function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
@@ -154,7 +154,7 @@ export default function DownloadsScreen() {
           <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
             {item.season > 0 ? (
               <View style={{ backgroundColor: CINEMAX.red, borderRadius: 6, paddingHorizontal: 6, paddingVertical: 2 }}>
-                <Text style={{ color: CINEMAX.white, fontSize: 9, fontWeight: "900" }}>{episode}</Text>
+                <Text style={{ color: CINEMAX.onAccent, fontSize: 9, fontWeight: "900" }}>{episode}</Text>
               </View>
             ) : null}
             <Text style={{ color: CINEMAX.white, fontSize: 13, fontWeight: "800", flex: 1 }} numberOfLines={1}>{episodeName}</Text>
@@ -174,11 +174,24 @@ export default function DownloadsScreen() {
                 onPress={() => router.push({ pathname: "/player", params: { url: item.localUri, title: episodeName, subjectId: item.subjectId, season: String(item.season), episode: String(item.episode), live: "0" } })}
                 style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 11, paddingVertical: 6, borderRadius: 14, backgroundColor: CINEMAX.red }}
               >
-                <Icon name="play-arrow" size={14} color={CINEMAX.white} />
-                <Text style={{ color: CINEMAX.white, fontSize: 11, fontWeight: "800" }}>Play offline</Text>
+                <Icon name="play-arrow" size={14} color={CINEMAX.onAccent} />
+                <Text style={{ color: CINEMAX.onAccent, fontSize: 11, fontWeight: "800" }}>Play offline</Text>
               </Pressable>
             ) : null}
-            {item.status === "downloading" && !item.nativeDownloadId ? (
+            {item.status === "completed" && item.localUri ? (
+              <Pressable
+                onPress={() => void act(async () => {
+                  const result = await saveDownloadToDevice(item.id);
+                  if (result === "denied") throw new Error("Permission needed to save to your device storage.");
+                  if (result === "unavailable") throw new Error("This file could not be saved to device storage.");
+                }, item.savedToDevice ? "Already in your Cinemax album on this device." : "Saved to the Cinemax album on your device.")}
+                style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 11, paddingVertical: 6, borderRadius: 14, backgroundColor: CINEMAX.surfaceRaised }}
+              >
+                <Icon name={item.savedToDevice ? "check-circle" : "phone-android"} size={14} color={item.savedToDevice ? CINEMAX.green : CINEMAX.white} />
+                <Text style={{ color: CINEMAX.white, fontSize: 11, fontWeight: "800" }}>{item.savedToDevice ? "On device" : "Save to device"}</Text>
+              </Pressable>
+            ) : null}
+            {item.status === "downloading" ? (
               <Pressable onPress={() => void act(() => pauseDownload(item.id), "Download paused.")} style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 11, paddingVertical: 6, borderRadius: 14, backgroundColor: CINEMAX.surfaceRaised }}>
                 <Icon name="pause" size={14} color={CINEMAX.white} />
                 <Text style={{ color: CINEMAX.white, fontSize: 11, fontWeight: "800" }}>Pause</Text>
@@ -186,14 +199,14 @@ export default function DownloadsScreen() {
             ) : null}
             {(item.status === "paused" || (item.status === "queued" && !item.nativeDownloadId && !isBackgroundDownloadSupported())) ? (
               <Pressable onPress={() => void act(() => resumeDownload(item.id), "Download restarted and added to the queue.")} style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 11, paddingVertical: 6, borderRadius: 14, backgroundColor: CINEMAX.red }}>
-                <Icon name="play-arrow" size={14} color={CINEMAX.white} />
-                <Text style={{ color: CINEMAX.white, fontSize: 11, fontWeight: "800" }}>Resume</Text>
+                <Icon name="play-arrow" size={14} color={CINEMAX.onAccent} />
+                <Text style={{ color: CINEMAX.onAccent, fontSize: 11, fontWeight: "800" }}>Resume</Text>
               </Pressable>
             ) : null}
             {item.status === "failed" ? (
               <Pressable onPress={() => void act(() => retryDownload(item.id), "Download retry queued.")} style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 11, paddingVertical: 6, borderRadius: 14, backgroundColor: CINEMAX.red }}>
-                <Icon name="refresh" size={14} color={CINEMAX.white} />
-                <Text style={{ color: CINEMAX.white, fontSize: 11, fontWeight: "800" }}>Retry</Text>
+                <Icon name="refresh" size={14} color={CINEMAX.onAccent} />
+                <Text style={{ color: CINEMAX.onAccent, fontSize: 11, fontWeight: "800" }}>Retry</Text>
               </Pressable>
             ) : null}
             <View style={{ flex: 1 }} />
@@ -254,7 +267,7 @@ export default function DownloadsScreen() {
                 hitSlop={8}
                 style={{ paddingHorizontal: 10, paddingVertical: 6, borderRadius: 12, backgroundColor: confirming ? CINEMAX.red : CINEMAX.surfaceRaised }}
               >
-                <Text style={{ color: confirming ? CINEMAX.white : CINEMAX.red, fontSize: 11, fontWeight: "800" }}>{confirming ? "Tap again to delete all" : "Delete all"}</Text>
+                <Text style={{ color: confirming ? CINEMAX.onAccent : CINEMAX.red, fontSize: 11, fontWeight: "800" }}>{confirming ? "Tap again to delete all" : "Delete all"}</Text>
               </Pressable>
             </View>
             {seasons.map((season) => {

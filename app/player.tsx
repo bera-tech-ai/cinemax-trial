@@ -118,7 +118,19 @@ export default function PlayerScreen() {
   const playerSource = mediaSourceUrl ? { uri: mediaSourceUrl, headers, contentType: contentTypeFor(streamUrl), useCaching: Platform.OS !== "web" && !isLive, metadata: { title: String(title ?? "Cinemax"), artist: "Cinemax" } } : null;
   const player = useVideoPlayer(playerSource, (instance) => { instance.timeUpdateEventInterval = 5; if (mediaSourceUrl) instance.play(); });
   const selectedSubtitle = subtitleList.find((item) => (item.code || item.language) === subtitleKey);
-  const subtitleSourceUrl = selectedSubtitle?.url && Platform.OS === "web" && isProxyableHost(selectedSubtitle.url) ? `${getApiBaseUrl()}/api/media-proxy?url=${encodeURIComponent(selectedSubtitle.url)}` : selectedSubtitle?.url;
+  // Subtitle files are fetched through the Cinemax server whenever one is
+  // configured: the direct phone-to-provider route proved unreliable, and the
+  // server's media proxy already allows the subtitle CDN host.
+  const subtitleSourceUrl = selectedSubtitle?.url && getApiBaseUrl() && isProxyableHost(selectedSubtitle.url) ? `${getApiBaseUrl()}/api/media-proxy?url=${encodeURIComponent(selectedSubtitle.url)}` : selectedSubtitle?.url;
+
+  // Default to English subtitles when a title has them, until the viewer
+  // makes their own choice in the Subtitles panel.
+  const subtitleTouched = useRef(false);
+  useEffect(() => {
+    if (subtitleTouched.current || subtitleKey) return;
+    const english = subtitleList.find((item) => /^(en|eng)$/i.test((item.code ?? "").trim()) || /english/i.test(item.language ?? ""));
+    if (english) setSubtitleKey(english.code || english.language);
+  }, [subtitleList, subtitleKey]);
 
   useEffect(() => {
     let active = true;
@@ -435,30 +447,73 @@ export default function PlayerScreen() {
   const bottomBarStyle = { opacity: controlsAnim, transform: [{ translateY: controlsAnim.interpolate({ inputRange: [0, 1], outputRange: [110, 0] }) }] };
   const centerStyle = { opacity: controlsAnim };
 
-  const [sliderWidth, setSliderWidth] = useState(200);
+  // Progress slider: positions are computed from the gesture's page
+  // coordinates and the slider's measured window geometry — never from
+  // locationX, which is unreliable inside the animated (translated) bottom
+  // bar, especially in landscape. The responder is created once and reads
+  // everything through refs, so it is never rebuilt mid-gesture; the parent
+  // gesture layer is refused termination so it cannot steal the drag, and a
+  // termination still commits the seek instead of dropping it.
+  const sliderRef = useRef<View | null>(null);
+  const sliderGeom = useRef({ x: 0, width: 200 });
+  const sliderDrag = useRef({ startFraction: 0 });
+  const scrubValueRef = useRef(0);
+  const durationRef = useRef(0);
+  useEffect(() => { durationRef.current = uiDuration; }, [uiDuration]);
+  useEffect(() => { if (!scrubbing) scrubValueRef.current = uiPosition; }, [uiPosition, scrubbing]);
+  const measureSlider = useCallback(() => {
+    sliderRef.current?.measureInWindow((x, _y, width) => {
+      if (width > 0) sliderGeom.current = { x, width };
+    });
+  }, []);
   const sliderResponder = useMemo(() => PanResponder.create({
     onStartShouldSetPanResponder: () => true,
     onMoveShouldSetPanResponder: () => true,
-    onPanResponderGrant: (event) => {
-      if (uiDuration <= 0) return;
-      const fraction = clamp(event.nativeEvent.locationX / Math.max(1, sliderWidth), 0, 1);
+    onPanResponderTerminationRequest: () => false,
+    onPanResponderGrant: (event, gesture) => {
+      const duration = durationRef.current;
+      if (duration <= 0) return;
+      measureSlider();
+      const { x, width } = sliderGeom.current;
+      const fraction = clamp((gesture.x0 - x) / Math.max(1, width), 0, 1);
+      sliderDrag.current = { startFraction: fraction };
+      scrubValueRef.current = fraction * duration;
       setScrubbing(true);
-      setScrubPosition(fraction * uiDuration);
+      setScrubPosition(fraction * duration);
     },
-    onPanResponderMove: (event) => {
-      if (uiDuration <= 0) return;
-      const fraction = clamp(event.nativeEvent.locationX / Math.max(1, sliderWidth), 0, 1);
-      setScrubPosition(fraction * uiDuration);
+    onPanResponderMove: (_event, gesture) => {
+      const duration = durationRef.current;
+      if (duration <= 0) return;
+      const { width } = sliderGeom.current;
+      const fraction = clamp(sliderDrag.current.startFraction + gesture.dx / Math.max(1, width), 0, 1);
+      scrubValueRef.current = fraction * duration;
+      setScrubPosition(fraction * duration);
     },
     onPanResponderRelease: () => {
-      if (uiDuration > 0) {
-        player.currentTime = scrubPosition;
-        setUiPosition(scrubPosition);
+      const duration = durationRef.current;
+      if (duration > 0) {
+        player.currentTime = scrubValueRef.current;
+        setUiPosition(scrubValueRef.current);
       }
       setScrubbing(false);
       pokeControls();
     },
-  }), [player, pokeControls, scrubPosition, sliderWidth, uiDuration]);
+    onPanResponderTerminate: () => {
+      const duration = durationRef.current;
+      if (duration > 0) {
+        player.currentTime = scrubValueRef.current;
+        setUiPosition(scrubValueRef.current);
+      }
+      setScrubbing(false);
+      pokeControls();
+    },
+  }), [measureSlider, player, pokeControls]);
+
+  // Rotation changes the slider's window position; re-measure once it settles.
+  useEffect(() => {
+    const timer = setTimeout(measureSlider, 380);
+    return () => clearTimeout(timer);
+  }, [isFullscreen, measureSlider]);
 
   const openPanel = (kind: Exclude<PanelKind, null>) => {
     setPanel(kind);
@@ -481,10 +536,10 @@ export default function PlayerScreen() {
         });
       });
     } else if (panel === "subtitles") {
-      rows.push({ key: "off", label: "Off", active: !subtitleKey, onPress: () => { setSubtitleKey(""); setPanel(null); pokeControls(); } });
+      rows.push({ key: "off", label: "Off", active: !subtitleKey, onPress: () => { subtitleTouched.current = true; setSubtitleKey(""); setPanel(null); pokeControls(); } });
       subtitleList.slice(0, 12).forEach((item) => {
         const key = item.code || item.language;
-        rows.push({ key: item.url, label: item.language, detail: item.code?.toUpperCase(), active: subtitleKey === key, onPress: () => { setSubtitleKey(key); setPanel(null); pokeControls(); } });
+        rows.push({ key: item.url, label: item.language, detail: item.code?.toUpperCase(), active: subtitleKey === key, onPress: () => { subtitleTouched.current = true; setSubtitleKey(key); setPanel(null); pokeControls(); } });
       });
     } else if (panel === "speed") {
       SPEED_OPTIONS.forEach((value) => {
@@ -500,12 +555,12 @@ export default function PlayerScreen() {
       <Animated.View style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, zIndex: 40, opacity: panelAnim }}>
         <Pressable onPress={() => setPanel(null)} style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, backgroundColor: "rgba(0,0,0,0.45)" }} />
         <Animated.View style={{ position: "absolute", left: 0, right: 0, bottom: 0, backgroundColor: "rgba(12,12,12,0.97)", borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingHorizontal: 18, paddingTop: 14, paddingBottom: 22, transform: [{ translateY: panelAnim.interpolate({ inputRange: [0, 1], outputRange: [140, 0] }) }] }}>
-          <Text style={{ color: CINEMAX.white, fontSize: 14, fontWeight: "900", marginBottom: 8 }}>{panel === "quality" ? "Quality" : panel === "subtitles" ? "Subtitles" : "Playback speed"}</Text>
+          <Text style={{ color: "#FFFFFF", fontSize: 14, fontWeight: "900", marginBottom: 8 }}>{panel === "quality" ? "Quality" : panel === "subtitles" ? "Subtitles" : "Playback speed"}</Text>
           {rows.map((row) => (
             <Pressable key={row.key} onPress={row.onPress} style={{ flexDirection: "row", alignItems: "center", paddingVertical: 11, gap: 10 }}>
               <View style={{ flex: 1 }}>
                 <Text style={{ color: row.active ? CINEMAX.red : CINEMAX.white, fontSize: 13, fontWeight: "800" }}>{row.label}</Text>
-                {row.detail ? <Text style={{ color: CINEMAX.muted, fontSize: 11, marginTop: 2 }}>{row.detail}</Text> : null}
+                {row.detail ? <Text style={{ color: "#A7A7A7", fontSize: 11, marginTop: 2 }}>{row.detail}</Text> : null}
               </View>
               {row.active ? <Icon name="check" size={19} color={CINEMAX.red} /> : null}
             </Pressable>
@@ -525,15 +580,15 @@ export default function PlayerScreen() {
       {playback.isLoading ? (
         <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
           <ActivityIndicator color={CINEMAX.red} size="large" />
-          <Text style={{ color: CINEMAX.muted, marginTop: 12 }}>Finding the best stream…</Text>
-          <Text style={{ color: CINEMAX.muted, fontSize: 11, marginTop: 5 }}>This can take a few seconds.</Text>
+          <Text style={{ color: "#A7A7A7", marginTop: 12 }}>Finding the best stream…</Text>
+          <Text style={{ color: "#A7A7A7", fontSize: 11, marginTop: 5 }}>This can take a few seconds.</Text>
         </View>
       ) : playback.isError ? (
         <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 24 }}>
-          <Text style={{ color: CINEMAX.white, fontSize: 17, fontWeight: "800", textAlign: "center" }}>No video is available for this title.</Text>
-          <Text style={{ color: CINEMAX.muted, textAlign: "center", marginTop: 8 }}>Cinemax did not return a playable stream. Try a lower quality or retry later.</Text>
+          <Text style={{ color: "#FFFFFF", fontSize: 17, fontWeight: "800", textAlign: "center" }}>No video is available for this title.</Text>
+          <Text style={{ color: "#A7A7A7", textAlign: "center", marginTop: 8 }}>Cinemax did not return a playable stream. Try a lower quality or retry later.</Text>
           <Pressable onPress={() => void playback.refetch()} style={{ marginTop: 18, paddingHorizontal: 18, paddingVertical: 10, borderRadius: 20, backgroundColor: CINEMAX.red }}>
-            <Text style={{ color: CINEMAX.white, fontWeight: "800" }}>Retry</Text>
+            <Text style={{ color: "#FFFFFF", fontWeight: "800" }}>Retry</Text>
           </Pressable>
         </View>
       ) : streamUrl ? (
@@ -544,20 +599,20 @@ export default function PlayerScreen() {
           {!playerReady && !playerError ? (
             <View pointerEvents="none" style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(0,0,0,0.68)", zIndex: 6 }}>
               <ActivityIndicator color={CINEMAX.red} size="large" />
-              <Text style={{ color: CINEMAX.white, fontSize: 12, fontWeight: "800", marginTop: 10 }}>Loading video…</Text>
+              <Text style={{ color: "#FFFFFF", fontSize: 12, fontWeight: "800", marginTop: 10 }}>Loading video…</Text>
             </View>
           ) : null}
           {playerError ? (
             <View pointerEvents="none" style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(0,0,0,0.76)", padding: 18, zIndex: 6 }}>
               <ActivityIndicator color={CINEMAX.red} size="small" />
-              <Text style={{ color: CINEMAX.white, fontSize: 12, fontWeight: "800", marginTop: 9, textAlign: "center" }}>The stream is taking longer than expected.</Text>
+              <Text style={{ color: "#FFFFFF", fontSize: 12, fontWeight: "800", marginTop: 9, textAlign: "center" }}>The stream is taking longer than expected.</Text>
             </View>
           ) : null}
           {/* Double-tap seek flashes */}
           {seekFlash ? (
             <View pointerEvents="none" style={{ position: "absolute", top: 0, bottom: 0, [seekFlash.side === "left" ? "left" : "right"]: 0, width: "38%", alignItems: "center", justifyContent: "center", backgroundColor: "rgba(255,255,255,0.07)", zIndex: 7 }}>
               <Icon name={seekFlash.side === "left" ? "replay-10" : "forward-10"} size={34} color={CINEMAX.white} />
-              <Text style={{ color: CINEMAX.white, fontSize: 12, fontWeight: "800", marginTop: 4 }}>{seekFlash.side === "left" ? "-10s" : "+10s"}</Text>
+              <Text style={{ color: "#FFFFFF", fontSize: 12, fontWeight: "800", marginTop: 4 }}>{seekFlash.side === "left" ? "-10s" : "+10s"}</Text>
             </View>
           ) : null}
           {/* Gesture indicator (brightness / volume / seek preview) */}
@@ -567,7 +622,7 @@ export default function PlayerScreen() {
               <View style={{ width: 110, height: 4, borderRadius: 3, backgroundColor: "rgba(255,255,255,0.25)", marginTop: 7, overflow: "hidden" }}>
                 <View style={{ width: `${Math.round(clamp(indicator.value, 0, 1) * 100)}%`, height: 4, backgroundColor: CINEMAX.red }} />
               </View>
-              <Text style={{ color: CINEMAX.white, fontSize: 11, fontWeight: "800", marginTop: 6 }}>{indicator.text}</Text>
+              <Text style={{ color: "#FFFFFF", fontSize: 11, fontWeight: "800", marginTop: 6 }}>{indicator.text}</Text>
             </View>
           ) : null}
           {/* Locked state: only the unlock button shows. */}
@@ -581,21 +636,21 @@ export default function PlayerScreen() {
             <Animated.View pointerEvents={showBars ? "box-none" : "none"} style={[{ position: "absolute", top: 0, left: 0, right: 0, zIndex: 20, paddingHorizontal: 10, paddingTop: isFullscreen ? 14 : 8, paddingBottom: 20, backgroundColor: "rgba(0,0,0,0.45)" }, topBarStyle]}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
                 <Pressable onPress={closeAndBack} hitSlop={10} style={{ width: 38, height: 38, alignItems: "center", justifyContent: "center" }}>
-                  <Icon name="arrow-back" size={24} />
+                  <Icon name="arrow-back" size={24} color="#FFFFFF" />
                 </Pressable>
                 <View style={{ flex: 1 }}>
-                  <Text style={{ color: CINEMAX.white, fontSize: 14, fontWeight: "800" }} numberOfLines={1}>{String(title ?? "CINEMAX")}</Text>
-                  {episodeLabel ? <Text style={{ color: CINEMAX.muted, fontSize: 11, fontWeight: "700", marginTop: 1 }}>{episodeLabel}</Text> : null}
+                  <Text style={{ color: "#FFFFFF", fontSize: 14, fontWeight: "800" }} numberOfLines={1}>{String(title ?? "CINEMAX")}</Text>
+                  {episodeLabel ? <Text style={{ color: "#A7A7A7", fontSize: 11, fontWeight: "700", marginTop: 1 }}>{episodeLabel}</Text> : null}
                 </View>
-                {isLive ? <View style={{ backgroundColor: CINEMAX.red, borderRadius: 6, paddingHorizontal: 7, paddingVertical: 3 }}><Text style={{ color: CINEMAX.white, fontSize: 10, fontWeight: "900" }}>LIVE</Text></View> : null}
+                {isLive ? <View style={{ backgroundColor: CINEMAX.red, borderRadius: 6, paddingHorizontal: 7, paddingVertical: 3 }}><Text style={{ color: "#FFFFFF", fontSize: 10, fontWeight: "900" }}>LIVE</Text></View> : null}
                 {Platform.OS !== "web" ? (
                   <Pressable onPress={() => { void videoRef.current?.startPictureInPicture().catch(() => undefined); }} hitSlop={10} style={{ width: 38, height: 38, alignItems: "center", justifyContent: "center" }}>
-                    <Icon name="picture-in-picture-alt" size={21} />
+                    <Icon name="picture-in-picture-alt" size={21} color="#FFFFFF" />
                   </Pressable>
                 ) : null}
                 {isFullscreen ? (
                   <Pressable onPress={() => { setLocked(true); hideControls(); }} hitSlop={10} style={{ width: 38, height: 38, alignItems: "center", justifyContent: "center" }}>
-                    <Icon name="lock-open" size={20} />
+                    <Icon name="lock-open" size={20} color="#FFFFFF" />
                   </Pressable>
                 ) : null}
               </View>
@@ -607,15 +662,15 @@ export default function PlayerScreen() {
               <View style={{ flexDirection: "row", alignItems: "center", gap: isFullscreen ? 34 : 24 }}>
                 {!isLive ? (
                   <Pressable onPress={() => { seekBy(-10); pokeControls(); }} style={{ width: 52, height: 52, borderRadius: 26, backgroundColor: "rgba(0,0,0,0.45)", alignItems: "center", justifyContent: "center" }}>
-                    <Icon name="replay-10" size={27} />
+                    <Icon name="replay-10" size={27} color="#FFFFFF" />
                   </Pressable>
                 ) : null}
                 <Pressable onPress={togglePlay} style={{ width: 68, height: 68, borderRadius: 34, backgroundColor: CINEMAX.red, alignItems: "center", justifyContent: "center" }}>
-                  <Icon name={isPlaying ? "pause" : "play-arrow"} size={36} />
+                  <Icon name={isPlaying ? "pause" : "play-arrow"} size={36} color="#FFFFFF" />
                 </Pressable>
                 {!isLive ? (
                   <Pressable onPress={() => { seekBy(10); pokeControls(); }} style={{ width: 52, height: 52, borderRadius: 26, backgroundColor: "rgba(0,0,0,0.45)", alignItems: "center", justifyContent: "center" }}>
-                    <Icon name="forward-10" size={27} />
+                    <Icon name="forward-10" size={27} color="#FFFFFF" />
                   </Pressable>
                 ) : null}
               </View>
@@ -624,7 +679,7 @@ export default function PlayerScreen() {
           {/* Captions sit above the bottom bar. */}
           {caption ? (
             <View pointerEvents="none" style={{ position: "absolute", bottom: showBars ? (isFullscreen ? 108 : 96) : 22, left: 16, right: 16, alignItems: "center", zIndex: 12 }}>
-              <Text style={{ color: CINEMAX.white, backgroundColor: "rgba(0,0,0,0.78)", paddingHorizontal: 8, paddingVertical: 4, textAlign: "center", fontSize: 15, fontWeight: "700" }}>{caption}</Text>
+              <Text style={{ color: "#FFFFFF", backgroundColor: "rgba(0,0,0,0.78)", paddingHorizontal: 8, paddingVertical: 4, textAlign: "center", fontSize: 15, fontWeight: "700" }}>{caption}</Text>
             </View>
           ) : null}
           {/* Bottom sliding bar */}
@@ -632,32 +687,32 @@ export default function PlayerScreen() {
             <Animated.View pointerEvents={showBars ? "box-none" : "none"} style={[{ position: "absolute", left: 0, right: 0, bottom: 0, zIndex: 20, paddingHorizontal: 16, paddingTop: 16, paddingBottom: isFullscreen ? 14 : 10, backgroundColor: "rgba(0,0,0,0.45)" }, bottomBarStyle]}>
               {!isLive ? (
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-                  <Text style={{ color: CINEMAX.white, fontSize: 11, fontWeight: "700", minWidth: 38 }}>{formatTime(displayPosition)}</Text>
-                  <View {...sliderResponder.panHandlers} onLayout={(event) => setSliderWidth(event.nativeEvent.layout.width)} style={{ flex: 1, height: 22, justifyContent: "center" }}>
+                  <Text style={{ color: "#FFFFFF", fontSize: 11, fontWeight: "700", minWidth: 38 }}>{formatTime(displayPosition)}</Text>
+                  <View ref={sliderRef} {...sliderResponder.panHandlers} onLayout={(event) => { sliderGeom.current = { x: sliderGeom.current.x, width: Math.max(1, event.nativeEvent.layout.width) }; measureSlider(); }} style={{ flex: 1, height: 26, justifyContent: "center" }}>
                     <View style={{ height: 4, borderRadius: 3, backgroundColor: "rgba(255,255,255,0.28)", overflow: "hidden" }}>
                       <View style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: `${bufferedFraction * 100}%`, backgroundColor: "rgba(255,255,255,0.35)" }} />
                       <View style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: `${progressFraction * 100}%`, backgroundColor: CINEMAX.red }} />
                     </View>
-                    <View style={{ position: "absolute", left: `${progressFraction * 100}%`, marginLeft: -7, width: 14, height: 14, borderRadius: 7, backgroundColor: CINEMAX.red, borderWidth: 2, borderColor: CINEMAX.white }} />
+                    <View style={{ position: "absolute", left: `${progressFraction * 100}%`, marginLeft: -7, width: 14, height: 14, borderRadius: 7, backgroundColor: CINEMAX.red, borderWidth: 2, borderColor: "#FFFFFF" }} />
                   </View>
-                  <Text style={{ color: CINEMAX.muted, fontSize: 11, fontWeight: "700", minWidth: 38, textAlign: "right" }}>{formatTime(uiDuration)}</Text>
+                  <Text style={{ color: "#A7A7A7", fontSize: 11, fontWeight: "700", minWidth: 38, textAlign: "right" }}>{formatTime(uiDuration)}</Text>
                 </View>
               ) : null}
               <View style={{ flexDirection: "row", alignItems: "center", marginTop: isLive ? 0 : 6, gap: 4 }}>
                 {streams.length > 1 ? (
                   <Pressable onPress={() => openPanel("quality")} style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 9, paddingVertical: 7, borderRadius: 12 }}>
                     <Icon name="hd" size={19} color={CINEMAX.white} />
-                    <Text style={{ color: CINEMAX.white, fontSize: 11, fontWeight: "800" }}>{streamLabel}</Text>
+                    <Text style={{ color: "#FFFFFF", fontSize: 11, fontWeight: "800" }}>{streamLabel}</Text>
                   </Pressable>
                 ) : null}
                 <Pressable onPress={() => openPanel("speed")} style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 9, paddingVertical: 7, borderRadius: 12 }}>
                   <Icon name="speed" size={19} color={CINEMAX.white} />
-                  <Text style={{ color: CINEMAX.white, fontSize: 11, fontWeight: "800" }}>{rate === 1 ? "1.0x" : `${rate}x`}</Text>
+                  <Text style={{ color: "#FFFFFF", fontSize: 11, fontWeight: "800" }}>{rate === 1 ? "1.0x" : `${rate}x`}</Text>
                 </Pressable>
                 {subtitleList.length ? (
                   <Pressable onPress={() => openPanel("subtitles")} style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 9, paddingVertical: 7, borderRadius: 12 }}>
                     <Icon name="closed-caption" size={19} color={subtitleKey ? CINEMAX.red : CINEMAX.white} />
-                    <Text style={{ color: CINEMAX.white, fontSize: 11, fontWeight: "800" }}>{selectedSubtitle ? selectedSubtitle.language : "Off"}</Text>
+                    <Text style={{ color: "#FFFFFF", fontSize: 11, fontWeight: "800" }}>{selectedSubtitle ? selectedSubtitle.language : "Off"}</Text>
                   </Pressable>
                 ) : null}
                 <View style={{ flex: 1 }} />
