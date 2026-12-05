@@ -65,6 +65,11 @@ export default function ExploreScreen() {
           <PosterRail items={railTitles.map(titleToPoster)} onPress={(item) => openTitle(item.id)} />
         ) : null}
         {!railLoading && !railError && !railTitles.length ? <Text style={{ color: CINEMAX.muted, fontSize: 12, paddingHorizontal: 16 }}>No titles to show here yet.</Text> : null}
+        <SectionHeader title="More ways to watch" action="" />
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12, paddingHorizontal: 16 }}>
+          <CategoryTile label="Shorts" icon="smart-display" color="#FF6B35" onPress={() => router.push("/shorts" as Href)} />
+          <CategoryTile label="Categories" icon="grid-view" color="#1677FF" onPress={() => router.push("/categories" as Href)} />
+        </View>
         <SectionHeader title="Genres" action="See all" onPress={openMovies} />
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12, paddingHorizontal: 16 }}>
           <CategoryTile label="Action" icon="local-fire-department" onPress={() => openGenre("Action")} />

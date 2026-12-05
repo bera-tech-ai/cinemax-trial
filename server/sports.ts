@@ -1,10 +1,10 @@
 import crypto from "node:crypto";
-import type { SportChannel, SportClip, SportEvent, SportMatch, SportTeam, SportsData } from "../shared/live";
+import type { H2HGroup, MatchEventItem, MatchFlowItem, MatchLineup, MatchStatPeriod, SportChannel, SportClip, SportEvent, SportMatch, SportMatchGroup, SportMatchPage, SportTeam, SportsData, StandingGroup, TeamLineup } from "../shared/live";
 
 const API = "https://h5-sport-api.aoneroom.com";
 const SITE = "https://goalnivo.com";
 const BFF = "/wefeed-h5api-bff";
-const STREAM_HOST = "https://sohsjodhegsiejeh.shop/";
+const STREAM_HOST = "https://hsueuekaiwhhe.shop/";
 const USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36";
 const AES_KEY = Buffer.from("M8mkKlNL75K4nl15", "utf8");
 const AES_IV = Buffer.from("kN7m5Kl1pN5nk4xK", "utf8");
@@ -88,4 +88,196 @@ export async function sportsEvents(): Promise<SportEvent[]> {
   }
 }
 export async function sportLeagues(): Promise<{ id: string; name: string }[]> { const data = await sportGet("/live/league-tab", { sportType: "football" }); const list = Array.isArray(data.list) ? data.list : []; return list.map((value) => { const item = value as Record<string, unknown>; return { id: text(item.id), name: text(item.localName) || text(item.name) || "All" }; }).filter((item) => item.id); }
+
+export async function dayMatches(startTime: number, endTime: number): Promise<SportMatchGroup[]> {
+  const data = await sportGet("/live/match-list-v3", { status: "0", matchType: "football", startTime, endTime });
+  const list = Array.isArray(data.list) ? data.list : [];
+  return list.flatMap((value) => {
+    const group = value as Record<string, unknown>;
+    const matches = (Array.isArray(group.matchList) ? group.matchList : []).map(match).filter((item): item is SportMatch => Boolean(item));
+    if (!matches.length) return [];
+    return [{ league: text(group.league) || matches[0].league, leagueId: matches[0].leagueId, matches }];
+  });
+}
+
+export async function leagueMatches(leagueId: string, page = 1, pageSize = 20): Promise<SportMatchPage> {
+  const data = await sportGet("/live/match-list-web", { leagueId, pageSize, page });
+  const matches = (Array.isArray(data.list) ? data.list : []).map(match).filter((item): item is SportMatch => Boolean(item));
+  return { hasMore: data.hasMore === true, matches };
+}
+
+export async function matchDetail(matchId: string): Promise<SportMatch | null> {
+  const data = await sportGet("/sport/detail-web", { matchId, notWithNews: "true", withMarketOdds: "false" });
+  return match(data.match);
+}
+
+export async function matchEvents(matchId: string): Promise<MatchEventItem[]> {
+  const data = await sportGet("/live/match-events", { matchId });
+  const list = Array.isArray(data.events) ? data.events : [];
+  return list.map((value, index) => {
+    const item = value as Record<string, unknown>;
+    return {
+      id: text(item.id) || String(index),
+      type: text(item.eventType),
+      period: text(item.period),
+      side: text(item.teamSide),
+      minute: text(item.eventTime),
+      playerName: text(item.playerName),
+      relatedPlayerName: text(item.relatedPlayerName),
+      homeScore: number(item.homeScore),
+      awayScore: number(item.awayScore),
+      reason: text(item.reasonCode),
+    };
+  });
+}
+
+const STAT_LABELS: Record<string, string> = {
+  STAT_TYPE_GOALS: "Goals",
+  STAT_TYPE_PENALTY: "Penalties",
+  STAT_TYPE_ASSISTS: "Assists",
+  STAT_TYPE_SHOTS: "Shots",
+  STAT_TYPE_SHOTS_ON_TARGET: "Shots on target",
+  STAT_TYPE_SHOTS_OFF_TARGET: "Shots off target",
+  STAT_TYPE_CORNERS: "Corners",
+  STAT_TYPE_FOULS: "Fouls",
+  STAT_TYPE_OFFSIDES: "Offsides",
+  STAT_TYPE_YELLOW_CARDS: "Yellow cards",
+  STAT_TYPE_RED_CARDS: "Red cards",
+  STAT_TYPE_POSSESSION: "Possession",
+  STAT_TYPE_BALL_POSSESSION: "Possession",
+  STAT_TYPE_FREE_KICKS: "Free kicks",
+  STAT_TYPE_THROW_INS: "Throw-ins",
+  STAT_TYPE_GOAL_KICKS: "Goal kicks",
+  STAT_TYPE_SAVES: "Saves",
+  STAT_TYPE_PASSES: "Passes",
+  STAT_TYPE_PASS_ACCURACY: "Pass accuracy",
+  STAT_TYPE_TACKLES: "Tackles",
+  STAT_TYPE_SUBSTITUTIONS: "Substitutions",
+};
+
+function statLabel(code: string): string {
+  if (STAT_LABELS[code]) return STAT_LABELS[code];
+  return code.replace(/^STAT_TYPE_/, "").replace(/_/g, " ").toLowerCase().replace(/^\w/, (c) => c.toUpperCase());
+}
+
+function periodLabel(period: string): string {
+  if (period === "MATCH_PERIOD_FULL_TIME") return "Full time";
+  if (period === "MATCH_PERIOD_FIRST_HALF") return "First half";
+  if (period === "MATCH_PERIOD_SECOND_HALF") return "Second half";
+  return period.replace(/^MATCH_PERIOD_/, "").replace(/_/g, " ");
+}
+
+export async function matchStats(matchId: string): Promise<MatchStatPeriod[]> {
+  const data = await sportGet("/live/match-stats", { matchId });
+  const list = Array.isArray(data.periods) ? data.periods : [];
+  return list.map((value) => {
+    const period = value as Record<string, unknown>;
+    const items = (Array.isArray(period.items) ? period.items : []).map((raw) => {
+      const item = raw as Record<string, unknown>;
+      const code = text(item.statCode);
+      const unit = text(item.unit);
+      const suffix = unit === "STAT_UNIT_PERCENT" ? "%" : "";
+      return { code, label: statLabel(code), home: `${text(item.homeValue)}${suffix}`, away: `${text(item.awayValue)}${suffix}` };
+    });
+    return { period: text(period.period), label: periodLabel(text(period.period)), items };
+  }).filter((period) => period.items.length > 0);
+}
+
+function lineupPlayers(value: unknown): TeamLineup["starters"] {
+  return (Array.isArray(value) ? value : []).map((raw) => {
+    const item = raw as Record<string, unknown>;
+    return {
+      name: text(item.name),
+      shirtNumber: number(item.shirtNumber),
+      position: text(item.position),
+      captain: item.captain === true,
+      rating: text(item.rating),
+    };
+  }).filter((player) => player.name);
+}
+
+function teamLineup(value: unknown): TeamLineup | null {
+  if (!value || typeof value !== "object") return null;
+  const item = value as Record<string, unknown>;
+  const starters = lineupPlayers(item.starters ?? item.starting ?? item.lineup);
+  if (!starters.length) return null;
+  return {
+    formation: text(item.formation),
+    color: text(item.color),
+    starters,
+    substitutes: lineupPlayers(item.substitutes ?? item.subs ?? item.bench),
+  };
+}
+
+export async function matchLineup(matchId: string): Promise<MatchLineup> {
+  const data = await sportGet("/live/match-lineup", { matchId });
+  return { status: text(data.status), home: teamLineup(data.home), away: teamLineup(data.away) };
+}
+
+export async function matchH2h(matchId: string): Promise<H2HGroup[]> {
+  const data = await sportGet("/live/match-h2h", { matchId });
+  const list = Array.isArray(data.items) ? data.items : [];
+  const groups: H2HGroup[] = [];
+  for (const value of list) {
+    const section = value as Record<string, unknown>;
+    const scope = text(section.scope);
+    const inner = Array.isArray(section.groups) ? section.groups : [];
+    for (const rawGroup of inner) {
+      const group = rawGroup as Record<string, unknown>;
+      const stage = group.stage && typeof group.stage === "object" ? group.stage as Record<string, unknown> : {};
+      const matches = (Array.isArray(group.matches) ? group.matches : []).map((raw) => {
+        const item = raw as Record<string, unknown>;
+        const home = item.home && typeof item.home === "object" ? item.home as Record<string, unknown> : {};
+        const away = item.away && typeof item.away === "object" ? item.away as Record<string, unknown> : {};
+        return {
+          startTime: epoch(item.startTime),
+          status: text(item.statusCode) || text(item.status),
+          homeName: text(home.name),
+          homeIcon: image(home, "iconUrl", "avatar", "avator"),
+          homeScore: text(home.score),
+          awayName: text(away.name),
+          awayIcon: image(away, "iconUrl", "avatar", "avator"),
+          awayScore: text(away.score),
+        };
+      });
+      if (matches.length) groups.push({ scope, stageName: text(stage.name), matches });
+    }
+  }
+  return groups;
+}
+
+export async function matchFlow(matchId: string, lastSort = ""): Promise<MatchFlowItem[]> {
+  const data = await sportGet("/live/match-flow", { id: matchId, lastSort, pageSize: 30 });
+  const list = Array.isArray(data.list) ? data.list : [];
+  return list.map((value, index) => {
+    const item = value as Record<string, unknown>;
+    return { id: text(item.id) || String(index), content: text(item.content), time: text(item.flowTime), sort: text(item.sort) };
+  }).filter((item) => item.content);
+}
+
+export async function leagueStandings(leagueId: string): Promise<StandingGroup[]> {
+  const data = await sportGet("/live/league-ranking-list", { leagueId });
+  const list = Array.isArray(data.rankingList) ? data.rankingList : [];
+  return list.map((value) => {
+    const group = value as Record<string, unknown>;
+    const rows = (Array.isArray(group.memberList) ? group.memberList : []).map((raw) => {
+      const item = raw as Record<string, unknown>;
+      return {
+        rank: number(item.rank),
+        teamName: text(item.localTeamName) || text(item.teamName),
+        abbreviation: text(item.abbreviation),
+        avatar: image(item, "avator", "avatar", "iconUrl"),
+        played: number(item.played),
+        won: number(item.won),
+        drawn: number(item.drawn),
+        lost: number(item.losts ?? item.lost),
+        goalsFor: number(item.goalsFor),
+        goalsAgainst: number(item.goalsAgainst),
+        goalDifference: number(item.goalDifference),
+        points: number(item.points),
+      };
+    }).filter((row) => row.teamName);
+    return { group: text(group.localGroup) || text(group.group) || "Table", rows };
+  }).filter((group) => group.rows.length > 0);
+}
 export async function eventChannels(link: string): Promise<SportChannel[]> { if (!link) return []; try { const url = link.startsWith("http") ? link : `${STREAM_HOST}${link.replace(/^\//, "")}`; const response = await request(url, { headers: { accept: "application/json, text/plain, */*", "user-agent": "Movie Room Android" } }); const body = JSON.parse(decodeFeed(await response.text())) as unknown; const list = Array.isArray(body) ? body : body && typeof body === "object" ? ((body as Record<string, unknown>).links ?? (body as Record<string, unknown>).data ?? (body as Record<string, unknown>).items ?? (body as Record<string, unknown>).results) : []; return Array.isArray(list) ? list.map(sportChannel).filter((item): item is SportChannel => Boolean(item)) : []; } catch { return []; } }

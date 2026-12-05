@@ -4,7 +4,7 @@ import type { UseQueryOptions } from "@tanstack/react-query";
 import { getApiBaseUrl } from "@/constants/oauth";
 import * as direct from "@/lib/moviebox-direct";
 import { createTRPCClient } from "@/lib/trpc";
-import type { MovieDetail, MovieHome, MoviePlayback, MovieTitle } from "@shared/moviebox";
+import type { ActorPage, MovieDetail, MovieHome, MoviePlayback, MovieTitle } from "@shared/moviebox";
 
 /**
  * Movie catalog facade: when a server URL is configured the Cinemax server
@@ -103,4 +103,21 @@ export function fetchMoviePlayback(input: { subjectId: string; detailPath: strin
     () => direct.playback(input.subjectId, input.detailPath, input.season, input.episode),
     (client) => client.moviebox.playback.query(input),
   );
+}
+
+export function useActorPage(input: { staffId: string; name: string; page: number; perPage: number; detailPath: string; avatar: string }, options?: Options<ActorPage>) {
+  return useQuery<ActorPage, Error>({
+    queryKey: ["cinemax", "actor", input.staffId, input.page],
+    queryFn: async () => {
+      // Actor pages live on the Cinemax server (the direct provider path has
+      // no actor client), so this one is server-only.
+      if (!getApiBaseUrl()) throw new Error("Actor pages need the Cinemax server.");
+      try {
+        return await server().moviebox.actor.query(input);
+      } catch (error) {
+        throw brandError(error);
+      }
+    },
+    ...options,
+  });
 }

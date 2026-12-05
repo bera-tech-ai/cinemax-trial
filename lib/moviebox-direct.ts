@@ -430,7 +430,27 @@ function detailFrom(subjectId: string, primary?: Record<string, unknown>, second
   if (base.isSeries && !seasons.length) seasons.push({ season: 1, maxEpisode: 1 });
   const related = values.flatMap((value) => collectTitles(value)).filter((title) => title.id !== subjectId).slice(0, 24);
   const genres = values.flatMap((value) => genreText(value.genre).split(/[|,]/).map((item) => item.trim()).filter(Boolean));
-  return { ...base, detailPath: values.map((value) => text(value.detailPath)).find(Boolean) ?? "", duration: values.map((value) => text(value.duration)).find(Boolean) ?? "", contentRating: values.map((value) => text(value.contentRating)).find(Boolean) ?? "", country: values.map((value) => text(value.countryName)).find(Boolean) ?? "", trailerUrl: values.map((value) => text(((value.trailer as Record<string, unknown> | undefined)?.videoAddress as Record<string, unknown> | undefined)?.url)).find(Boolean) ?? "", genres: [...new Set(genres)], seasons, episodes, related };
+  const cast = values.flatMap((value) => parseStaff(value.stars));
+  return { ...base, detailPath: values.map((value) => text(value.detailPath)).find(Boolean) ?? "", duration: values.map((value) => text(value.duration)).find(Boolean) ?? "", contentRating: values.map((value) => text(value.contentRating)).find(Boolean) ?? "", country: values.map((value) => text(value.countryName)).find(Boolean) ?? "", trailerUrl: values.map((value) => text(((value.trailer as Record<string, unknown> | undefined)?.videoAddress as Record<string, unknown> | undefined)?.url)).find(Boolean) ?? "", genres: [...new Set(genres)], cast, seasons, episodes, related };
+}
+
+function parseStaff(value: unknown): MovieDetail["cast"] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item) => {
+    if (!item || typeof item !== "object") return [];
+    const record = item as Record<string, unknown>;
+    const staffId = text(record.staffId);
+    const name = text(record.name);
+    if (!staffId || !name) return [];
+    return [{
+      staffId,
+      name,
+      character: text(record.character),
+      avatar: imageUrl(record, "avatarUrl", "avatar"),
+      detailPath: text(record.detailPath),
+      staffType: Number(record.staffType ?? 0),
+    }];
+  });
 }
 
 export async function detail(subjectId: string): Promise<MovieDetail> {
@@ -444,8 +464,9 @@ export async function detail(subjectId: string): Promise<MovieDetail> {
   }
   if (!subject && !bff) throw new Error("Title not found.");
   const bffSubject = bff?.subject && typeof bff.subject === "object" ? bff.subject as Record<string, unknown> : undefined;
-  const bffDetail = bffSubject ? { ...bffSubject, resource: bff?.resource ?? bffSubject.resource } : bff;
-  return detailFrom(subjectId, subject, bffDetail);
+  const bffDetail = bffSubject ? { ...bffSubject, resource: bff?.resource ?? bffSubject.resource, stars: bff?.stars } : bff;
+  const legacySubject = subject ? { ...subject, stars: legacy?.stars } : undefined;
+  return detailFrom(subjectId, legacySubject, bffDetail);
 }
 
 function randomUuid(): string {
