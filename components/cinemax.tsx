@@ -151,7 +151,6 @@ export function Hero({ title, subtitle, image, cta = "Watch now", onPress }: { t
   return (
     <View style={styles.hero}>
       <ExpoImage source={{ uri: image }} style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }} contentFit="cover" cachePolicy="memory-disk" transition={200} />
-      <View style={styles.heroShade} />
       <View style={styles.heroContent}>
         <Text style={styles.heroKicker}>FEATURED TONIGHT</Text>
         <Text style={styles.heroTitle}>{title}</Text>
@@ -210,11 +209,10 @@ export const styles = StyleSheet.create({
   wordmarkCompact: { fontSize: 16 },
   hero: { height: 360, marginHorizontal: 12, overflow: "hidden", borderRadius: 24, justifyContent: "flex-end" },
   heroImage: { borderRadius: 24 },
-  heroShade: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, backgroundColor: "rgba(0,0,0,0.30)" },
-  heroContent: { padding: 20, paddingTop: 90, backgroundColor: "rgba(0,0,0,0.68)" },
-  heroKicker: { color: CINEMAX.red, fontSize: 10, fontWeight: "800", letterSpacing: 1.4, marginBottom: 6 },
-  heroTitle: { color: CINEMAX.white, fontSize: 32, fontWeight: "900", letterSpacing: -0.8 },
-  heroSubtitle: { color: "#D0D0D0", fontSize: 13, marginTop: 5, marginBottom: 16 },
+  heroContent: { padding: 20, paddingTop: 90 },
+  heroKicker: { color: CINEMAX.red, fontSize: 10, fontWeight: "800", letterSpacing: 1.4, marginBottom: 6, textShadowColor: "rgba(0,0,0,0.85)", textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 4 },
+  heroTitle: { color: CINEMAX.white, fontSize: 32, fontWeight: "900", letterSpacing: -0.8, textShadowColor: "rgba(0,0,0,0.85)", textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 6 },
+  heroSubtitle: { color: "#F2F2F2", fontSize: 13, marginTop: 5, marginBottom: 16, textShadowColor: "rgba(0,0,0,0.85)", textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 4 },
   primaryButton: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: CINEMAX.red, paddingHorizontal: 18, paddingVertical: 11, borderRadius: 22 },
   primaryButtonText: { color: CINEMAX.white, fontWeight: "800", fontSize: 13 },
   sectionHeader: { paddingHorizontal: 16, paddingTop: 24, paddingBottom: 11, flexDirection: "row", alignItems: "center" },

@@ -47,7 +47,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create ui-v9 android/app/build/outputs/apk/release/app-release.apk \
-            --title "Cinemax 1.3.3 — Sports tabs, date stepper, live timers" \
-            --notes "Sports rebuilt KeithFlix-style: Matches / Highlights / Replays / News tabs; Matches gets league chips and a date stepper (go back a week for results with FT scores, or forward for fixtures); match rows show crests, kick-off times and scores. Sport Stream live cards now show an elapsed timer. Includes everything from 1.3.2 (Popular matches on Home, faster posters, in-player server switching)." \
-          || gh release upload ui-v9 android/app/build/outputs/apk/release/app-release.apk --clobber
+          gh release create ui-v10 android/app/build/outputs/apk/release/app-release.apk \
+            --title "Cinemax 1.3.4 — download fixes, parallel downloads, Match Centre servers" \
+            --notes "Fixed the stuck 'Preparing download': stream lookups are now fast (seconds, not minutes) and preparing can never spin forever. Downloads are KeithFlix-grade: up to 3 run in parallel, and if a download link expires mid-download the app fetches a fresh one and continues from the same byte. Match Centre Watch now lists the open stream-event servers (with in-player switching) instead of the unreliable single link. Home hero: the dark translucent panel over the featured poster is removed. NOTE: the playback speed fix is server-side — redeploy main on Manus once for it to take effect." \
+          || gh release upload ui-v10 android/app/build/outputs/apk/release/app-release.apk --clobber

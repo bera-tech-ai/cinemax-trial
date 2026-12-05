@@ -27,10 +27,12 @@ import java.util.concurrent.TimeUnit
  * Android's DownloadManager offers no pause/resume API, so transfers run here
  * on OkHttp inside a foreground service (DownloadService). Pause keeps the
  * partial file on disk; resume continues with an HTTP Range request from the
- * exact byte the file already holds. One transfer runs at a time (FIFO),
- * matching the queue semantics the app was built around. All state is kept in
- * SharedPreferences plus the partial files themselves, so progress survives
- * process death and is reconciled when the app returns.
+ * exact byte the file already holds. Up to three transfers run in parallel.
+ * When a signed CDN link expires mid-transfer (HTTP 403/410) the engine
+ * re-resolves a fresh URL from the Cinemax server and continues — the
+ * KeithFlix self-healing behaviour. All state is kept in SharedPreferences
+ * plus the partial files themselves, so progress survives process death and
+ * is reconciled when the app returns.
  */
 internal object PausableDownloadEngine {
   const val STATUS_PENDING = "pending"
@@ -91,6 +93,7 @@ internal object PausableDownloadEngine {
     val filename = options["filename"]?.toString()?.trim().orEmpty().ifEmpty { "cinemax-download.bin" }
     val title = options["title"]?.toString()?.trim().orEmpty().ifEmpty { "Cinemax download" }
     val completionUrl = options["completionUrl"]?.toString()?.trim().orEmpty()
+    val refreshJson = options["refreshJson"]?.toString()?.trim().orEmpty()
     val notificationsEnabled = options["notificationsEnabled"] as? Boolean ?: false
 
     val headers = JSONObject()
@@ -123,6 +126,7 @@ internal object PausableDownloadEngine {
       .remove(DownloadMetadata.reasonKey(id))
     if (recordId.isNotEmpty()) edit.putLong(DownloadMetadata.recordIdKey(recordId), id)
     if (completionUrl.isNotEmpty()) edit.putString(DownloadMetadata.completionUrlKey(id), completionUrl)
+    if (refreshJson.isNotEmpty()) edit.putString(DownloadMetadata.refreshKey(id), refreshJson)
     check(edit.commit()) { "Could not save the download queue" }
 
     DownloadService.start(context)
@@ -240,31 +244,65 @@ internal object PausableDownloadEngine {
     )
   }
 
+  // ------------------------------------------------------------ active set --
+
+  private fun activeIds(preferences: SharedPreferences): MutableList<Long> {
+    val raw = preferences.getString(DownloadMetadata.ACTIVE_IDS, "") ?: ""
+    val ids = mutableListOf<Long>()
+    for (part in raw.split(",")) {
+      val value = part.trim().toLongOrNull()
+      if (value != null && value > 0L && !ids.contains(value)) ids.add(value)
+    }
+    return ids
+  }
+
+  @Synchronized
+  private fun addActive(context: Context, id: Long) {
+    val preferences = preferences(context)
+    val ids = activeIds(preferences)
+    if (!ids.contains(id)) {
+      ids.add(id)
+      preferences.edit().putString(DownloadMetadata.ACTIVE_IDS, ids.joinToString(",")).commit()
+    }
+  }
+
+  @Synchronized
+  private fun removeActive(context: Context, id: Long) {
+    val preferences = preferences(context)
+    val ids = activeIds(preferences)
+    if (ids.remove(id)) {
+      preferences.edit().putString(DownloadMetadata.ACTIVE_IDS, ids.joinToString(",")).commit()
+    }
+  }
+
   /** If the process died mid-transfer, the persisted status still says
-   *  "running" but no worker exists — put the item back on the queue. */
+   *  "running" but no worker exists — put those items back on the queue. */
   fun ensureRunning(context: Context) {
     if (workerAlive) return
     val preferences = preferences(context)
-    val activeId = preferences.getLong(DownloadMetadata.ACTIVE_QUEUE_DOWNLOAD_ID, -1L)
     var needsService = readQueue(preferences).length() > 0
-    if (activeId > 0L && preferences.getString(DownloadMetadata.statusKey(activeId), null) == STATUS_RUNNING) {
+    val stranded = activeIds(preferences).filter { preferences.getString(DownloadMetadata.statusKey(it), null) == STATUS_RUNNING }
+    if (stranded.isNotEmpty()) {
       synchronized(this) {
         val queue = readQueue(preferences)
-        var present = false
-        for (index in 0 until queue.length()) {
-          if (queue.optJSONObject(index)?.optLong("id", -1L) == activeId) present = true
+        val queuedIds = mutableSetOf<Long>()
+        for (index in 0 until queue.length()) queue.optJSONObject(index)?.optLong("id", -1L)?.let { queuedIds.add(it) }
+        val restored = JSONArray()
+        val edit = preferences.edit()
+        for (activeId in stranded) {
+          if (!queuedIds.contains(activeId)) {
+            val url = preferences.getString(DownloadMetadata.urlKey(activeId), "") ?: ""
+            val filename = preferences.getString(DownloadMetadata.filenameKey(activeId), "cinemax-download.bin") ?: "cinemax-download.bin"
+            val title = preferences.getString(DownloadMetadata.titleKey(activeId), "Cinemax download") ?: "Cinemax download"
+            restored.put(JSONObject().put("id", activeId).put("url", url).put("filename", filename).put("title", title).put("recordId", ""))
+          }
+          edit.putString(DownloadMetadata.statusKey(activeId), STATUS_PENDING)
         }
-        val edit = preferences.edit().remove(DownloadMetadata.ACTIVE_QUEUE_DOWNLOAD_ID)
-        if (!present) {
-          val url = preferences.getString(DownloadMetadata.urlKey(activeId), "") ?: ""
-          val filename = preferences.getString(DownloadMetadata.filenameKey(activeId), "cinemax-download.bin") ?: "cinemax-download.bin"
-          val title = preferences.getString(DownloadMetadata.titleKey(activeId), "Cinemax download") ?: "Cinemax download"
-          val restored = JSONArray()
-          restored.put(JSONObject().put("id", activeId).put("url", url).put("filename", filename).put("title", title).put("recordId", ""))
-          for (index in 0 until queue.length()) restored.put(queue.optJSONObject(index))
-          edit.putString(DownloadMetadata.QUEUE_ITEMS, restored.toString())
-        }
-        edit.putString(DownloadMetadata.statusKey(activeId), STATUS_PENDING).commit()
+        for (index in 0 until queue.length()) restored.put(queue.optJSONObject(index))
+        edit.putString(DownloadMetadata.QUEUE_ITEMS, restored.toString())
+        edit.putString(DownloadMetadata.ACTIVE_IDS, "")
+        edit.remove(DownloadMetadata.ACTIVE_QUEUE_DOWNLOAD_ID)
+        edit.commit()
       }
       needsService = true
     }
@@ -281,12 +319,11 @@ internal object PausableDownloadEngine {
       .remove(DownloadMetadata.totalKey(id))
       .remove(DownloadMetadata.reasonKey(id))
       .remove(DownloadMetadata.headersKey(id))
+      .remove(DownloadMetadata.refreshKey(id))
       .remove(DownloadMetadata.notificationKey(id))
       .remove(DownloadMetadata.completionUrlKey(id))
-    if (preferences.getLong(DownloadMetadata.ACTIVE_QUEUE_DOWNLOAD_ID, -1L) == id) {
-      edit.remove(DownloadMetadata.ACTIVE_QUEUE_DOWNLOAD_ID)
-    }
     edit.commit()
+    removeActive(context, id)
   }
 
   private fun readQueue(preferences: SharedPreferences): JSONArray =
@@ -301,87 +338,137 @@ internal object PausableDownloadEngine {
     data class Failed(val reason: String) : Outcome()
   }
 
-  /** Runs the queue until it is empty. Called on the service's worker thread. */
+  private const val MAX_WORKERS = 3
+
+  private val progressById = ConcurrentHashMap<Long, Pair<String, Int>>()
+
+  /** Runs the queue with up to MAX_WORKERS transfers in parallel (the
+   *  KeithFlix model). Blocks until every worker drains the queue; called
+   *  on the service's own thread. */
   fun runLoop(service: DownloadService) {
     val context: Context = service
     workerAlive = true
     ensureChannel(context)
     try {
-      while (true) {
-        val preferences = preferences(context)
-        val item: JSONObject? = synchronized(this) {
-          val queue = readQueue(preferences)
-          val first = if (queue.length() == 0) null else queue.optJSONObject(0)
-          if (first == null) {
-            null
-          } else {
-            queue.remove(0)
-            preferences.edit()
-              .putString(DownloadMetadata.QUEUE_ITEMS, queue.toString())
-              .putLong(DownloadMetadata.ACTIVE_QUEUE_DOWNLOAD_ID, first.optLong("id", -1L))
-              .commit()
-            first
-          }
-        }
-        if (item == null) break
-        val id = item.optLong("id", -1L)
-        if (id <= 0L) continue
-        val title = preferences.getString(DownloadMetadata.titleKey(id), null) ?: item.optString("title", "Cinemax download")
-        service.showForeground(buildProgressNotification(context, title, 0, 0))
-        preferences.edit().putString(DownloadMetadata.statusKey(id), STATUS_RUNNING).commit()
-        val outcome = transfer(context, id, title) { downloaded, total ->
-          service.showForeground(buildProgressNotification(context, title, downloaded, total))
-        }
-        when (outcome) {
-          is Outcome.Completed -> {
-            preferences.edit()
-              .putString(DownloadMetadata.statusKey(id), STATUS_COMPLETED)
-              .remove(DownloadMetadata.ACTIVE_QUEUE_DOWNLOAD_ID)
-              .commit()
-            postCompletionNotification(context, id, title)
-          }
-          is Outcome.Paused -> {
-            pauseRequests.remove(id)
-            cancelRequests.remove(id)
-            preferences.edit()
-              .putString(DownloadMetadata.statusKey(id), STATUS_PAUSED)
-              .remove(DownloadMetadata.ACTIVE_QUEUE_DOWNLOAD_ID)
-              .commit()
-          }
-          is Outcome.Cancelled -> {
-            pauseRequests.remove(id)
-            cancelRequests.remove(id)
-            fileFor(context, id)?.delete()
-            clearState(context, id, keepMapping = true)
-          }
-          is Outcome.Failed -> {
-            preferences.edit()
-              .putString(DownloadMetadata.statusKey(id), STATUS_FAILED)
-              .putString(DownloadMetadata.reasonKey(id), outcome.reason)
-              .remove(DownloadMetadata.ACTIVE_QUEUE_DOWNLOAD_ID)
-              .commit()
-          }
-        }
+      val workers = mutableListOf<Thread>()
+      for (index in 0 until MAX_WORKERS) {
+        val worker = Thread { runWorker(service) }
+        workers.add(worker)
+        worker.start()
+      }
+      for (worker in workers) {
+        try { worker.join() } catch (_: InterruptedException) { }
       }
     } finally {
       workerAlive = false
+      progressById.clear()
       service.clearForeground()
       service.stopSelf()
     }
   }
 
+  private fun runWorker(service: DownloadService) {
+    val context: Context = service
+    while (true) {
+      val preferences = preferences(context)
+      val item: JSONObject? = synchronized(this) {
+        val queue = readQueue(preferences)
+        val first = if (queue.length() == 0) null else queue.optJSONObject(0)
+        if (first == null) {
+          null
+        } else {
+          queue.remove(0)
+          preferences.edit().putString(DownloadMetadata.QUEUE_ITEMS, queue.toString()).commit()
+          first
+        }
+      }
+      if (item == null) break
+      val id = item.optLong("id", -1L)
+      if (id <= 0L) continue
+      val title = preferences.getString(DownloadMetadata.titleKey(id), null) ?: item.optString("title", "Cinemax download")
+      addActive(context, id)
+      preferences.edit().putString(DownloadMetadata.statusKey(id), STATUS_RUNNING).commit()
+      progressById[id] = Pair(title, -1)
+      updateForeground(service)
+      val outcome = transfer(context, id, title) { downloaded, total ->
+        val percent = if (total > 0L) ((downloaded * 100) / total).toInt().coerceIn(0, 100) else -1
+        progressById[id] = Pair(title, percent)
+        updateForeground(service)
+      }
+      progressById.remove(id)
+      when (outcome) {
+        is Outcome.Completed -> {
+          preferences.edit().putString(DownloadMetadata.statusKey(id), STATUS_COMPLETED).commit()
+          postCompletionNotification(context, id, title)
+        }
+        is Outcome.Paused -> {
+          pauseRequests.remove(id)
+          cancelRequests.remove(id)
+          preferences.edit().putString(DownloadMetadata.statusKey(id), STATUS_PAUSED).commit()
+        }
+        is Outcome.Cancelled -> {
+          pauseRequests.remove(id)
+          cancelRequests.remove(id)
+          fileFor(context, id)?.delete()
+          clearState(context, id, keepMapping = true)
+        }
+        is Outcome.Failed -> {
+          preferences.edit()
+            .putString(DownloadMetadata.statusKey(id), STATUS_FAILED)
+            .putString(DownloadMetadata.reasonKey(id), outcome.reason)
+            .commit()
+        }
+      }
+      removeActive(context, id)
+      updateForeground(service)
+    }
+  }
+
+  private fun updateForeground(service: DownloadService) {
+    val context: Context = service
+    val entries = progressById.values.toList()
+    if (entries.isEmpty()) return
+    val first = entries[0]
+    val notification = if (entries.size == 1) {
+      buildProgressNotification(context, first.first, if (first.second >= 0) first.second.toLong() else 0L, if (first.second >= 0) 100L else 0L)
+    } else {
+      val known = entries.map { it.second }.filter { it >= 0 }
+      val average = if (known.isEmpty()) -1 else known.sum() / known.size
+      val builder = NotificationCompat.Builder(context, CHANNEL_ID)
+        .setSmallIcon(android.R.drawable.stat_sys_download)
+        .setContentTitle("${entries.size} downloads in progress")
+        .setContentText(first.first + if (entries.size > 2) " +${entries.size - 1} more" else " +1 more")
+        .setOnlyAlertOnce(true)
+        .setOngoing(true)
+        .setPriority(NotificationCompat.PRIORITY_LOW)
+      if (average >= 0) {
+        builder.setProgress(100, average, false)
+      } else {
+        builder.setProgress(0, 0, true)
+      }
+      builder.build()
+    }
+    service.showForeground(notification)
+  }
+
   private fun transfer(context: Context, id: Long, title: String, onProgress: (Long, Long) -> Unit): Outcome {
     val preferences = preferences(context)
-    val url = preferences.getString(DownloadMetadata.urlKey(id), "") ?: ""
-    if (url.isEmpty()) return Outcome.Failed("Missing download URL")
+    if ((preferences.getString(DownloadMetadata.urlKey(id), "") ?: "").isEmpty()) return Outcome.Failed("Missing download URL")
     val file = fileFor(context, id) ?: return Outcome.Failed("Missing download filename")
     val headersJson = runCatching { JSONObject(preferences.getString(DownloadMetadata.headersKey(id), "{}")) }.getOrElse { JSONObject() }
 
     var retriedFresh = false
     var retryRequested = false
+    var refreshRequested = false
+    var refreshReason = "The download link expired and could not be refreshed"
+    var refreshAttempts = 0
+    var stalledRetries = 0
+    var lastProgressBytes = -1L
     while (true) {
       if (cancelRequests.remove(id)) return Outcome.Cancelled
       if (pauseRequests.remove(id)) return Outcome.Paused
+      val url = preferences.getString(DownloadMetadata.urlKey(id), "") ?: ""
+      if (url.isEmpty()) return Outcome.Failed("Missing download URL")
       val existing = if (file.exists()) file.length() else 0L
       val builder = Request.Builder().url(url)
       val keys = headersJson.keys()
@@ -419,6 +506,14 @@ internal object PausableDownloadEngine {
                 return@use null
               }
             }
+            response.code == 403 || response.code == 410 -> {
+              // Signed CDN links expire mid-download. Ask the Cinemax
+              // server for a fresh link (KeithFlix-style self-healing)
+              // instead of failing the whole download.
+              refreshReason = "The download link expired and could not be refreshed"
+              refreshRequested = true
+              return@use null
+            }
             else -> return Outcome.Failed("HTTP ${response.code}")
           }
           if (total > 0L) preferences.edit().putLong(DownloadMetadata.totalKey(id), total).commit()
@@ -449,15 +544,39 @@ internal object PausableDownloadEngine {
           if (finalTotal > 0L && file.length() < finalTotal) {
             // Connection closed early: keep the partial file and continue
             // with a Range request instead of failing the whole download.
+            // If retries stop making progress, the link has probably died —
+            // try one refresh, then give up honestly.
             if (cancelRequests.remove(id)) return Outcome.Cancelled
             if (pauseRequests.remove(id)) return Outcome.Paused
-            retryRequested = true
+            if (file.length() == lastProgressBytes) {
+              stalledRetries += 1
+            } else {
+              stalledRetries = 0
+              lastProgressBytes = file.length()
+            }
+            if (stalledRetries >= 3) {
+              refreshReason = "The connection kept dropping and the link could not be refreshed"
+              refreshRequested = true
+            } else {
+              retryRequested = true
+            }
             return@use null
           }
           onProgress(file.length(), file.length())
           return Outcome.Completed
         }
-        // Reached via return@use paths (early-close retry or the 416 retry).
+        // Reached via return@use paths (refresh, early-close retry or the
+        // 416 retry).
+        if (refreshRequested) {
+          refreshRequested = false
+          if (refreshAttempts < 2 && resolveFreshUrl(context, id)) {
+            refreshAttempts += 1
+            stalledRetries = 0
+            lastProgressBytes = -1L
+            continue
+          }
+          return Outcome.Failed(refreshReason)
+        }
         if (retryRequested) {
           retryRequested = false
           continue
@@ -475,6 +594,61 @@ internal object PausableDownloadEngine {
         activeCalls.remove(id)
       }
     }
+  }
+
+  /** Asks the Cinemax server for a fresh playback URL for the same
+   *  title/season/episode/quality and stores it as this download's URL.
+   *  Returns true when a new URL was saved. */
+  private fun resolveFreshUrl(context: Context, id: Long): Boolean {
+    val preferences = preferences(context)
+    val raw = preferences.getString(DownloadMetadata.refreshKey(id), null) ?: return false
+    val info = runCatching { JSONObject(raw) }.getOrNull() ?: return false
+    val apiBase = info.optString("apiBase", "").trimEnd('/')
+    val subjectId = info.optString("subjectId", "")
+    if (apiBase.isEmpty() || subjectId.isEmpty()) return false
+    val quality = info.optString("quality", "")
+    val input = JSONObject()
+      .put("subjectId", subjectId)
+      .put("detailPath", info.optString("detailPath", ""))
+      .put("season", info.optInt("season", 0))
+      .put("episode", info.optInt("episode", 0))
+    val wrapper = JSONObject().put("json", input)
+    val encoded = java.net.URLEncoder.encode(wrapper.toString(), "UTF-8")
+    val request = Request.Builder().url("$apiBase/api/trpc/moviebox.playback?input=$encoded").build()
+    var fresh = ""
+    try {
+      client.newCall(request).execute().use { response ->
+        if (response.isSuccessful) {
+          val bodyText = response.body?.string() ?: ""
+          val streams = runCatching {
+            JSONObject(bodyText).optJSONObject("result")?.optJSONObject("data")?.optJSONObject("json")?.optJSONArray("streams")
+          }.getOrNull()
+          if (streams != null) {
+            var fallback = ""
+            var index = 0
+            while (index < streams.length()) {
+              val stream = streams.optJSONObject(index)
+              index += 1
+              if (stream == null) continue
+              val candidate = stream.optString("url", "")
+              if (candidate.isEmpty()) continue
+              if (!candidate.substringBefore("?").endsWith(".mp4")) continue
+              if (fallback.isEmpty()) fallback = candidate
+              if (quality.isNotEmpty() && stream.optString("label", "") == quality) {
+                fresh = candidate
+                break
+              }
+            }
+            if (fresh.isEmpty()) fresh = fallback
+          }
+        }
+      }
+    } catch (error: Exception) {
+      return false
+    }
+    if (fresh.isEmpty()) return false
+    preferences.edit().putString(DownloadMetadata.urlKey(id), fresh).commit()
+    return true
   }
 
   // ---------------------------------------------------------- notifications --
