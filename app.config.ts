@@ -97,7 +97,7 @@ const config: ExpoConfig = {
         autoVerify: true,
         data: [
           {
-            scheme: env.scheme, // cinemax:// is registered via the Android intent filter below
+            scheme: env.scheme,
             host: "*",
           },
         ],
