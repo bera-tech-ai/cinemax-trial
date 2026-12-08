@@ -1,7 +1,7 @@
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
 import { Image as ExpoImage } from "expo-image";
 import { Href, useRouter } from "expo-router";
-import { PropsWithChildren } from "react";
+import { PropsWithChildren, useEffect, useState } from "react";
 import {
   FlatList,
   ImageSourcePropType,
@@ -39,7 +39,7 @@ export const posterImages = [
 ];
 
 export type IconName = React.ComponentProps<typeof MaterialIcons>["name"];
-export type PosterItem = { id?: string; title: string; meta?: string; image: string };
+export type PosterItem = { id?: string; title: string; meta?: string; image: string; fallbackImage?: string };
 
 export function Icon({ name, size = 22, color = CINEMAX.white }: { name: IconName; size?: number; color?: string }) {
   return <MaterialIcons name={name} size={size} color={color} />;
@@ -118,11 +118,28 @@ export function Chip({ label, active = false, onPress }: { label: string; active
   );
 }
 
-export function PosterCard({ title, meta, image, width = 116, onPress }: { title: string; meta?: string; image: ImageSourcePropType | string; width?: number; onPress?: () => void }) {
-  const uri = typeof image === "string" ? image : "";
+export function PosterCard({ title, meta, image, fallbackImage, width = 116, onPress }: { title: string; meta?: string; image: ImageSourcePropType | string; fallbackImage?: string; width?: number; onPress?: () => void }) {
+  const candidates = [typeof image === "string" ? image : "", fallbackImage ?? ""].filter(Boolean);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => { setAttempt(0); }, [image, fallbackImage]);
+  const uri = candidates[attempt] ?? "";
   return (
     <Pressable onPress={onPress} style={({ pressed }) => [styles.posterCard, { width }, pressed && styles.pressed]}>
-      <ExpoImage source={uri ? { uri } : image as never} style={[styles.posterImage, { width, height: width * 1.42, backgroundColor: CINEMAX.surface }]} contentFit="cover" cachePolicy="memory-disk" transition={150} recyclingKey={uri || title} />
+      <View style={[styles.posterImage, { width, height: width * 1.42, backgroundColor: CINEMAX.surface, alignItems: "center", justifyContent: "center", overflow: "hidden" }]}>
+        {uri ? (
+          <ExpoImage
+            source={{ uri }}
+            style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }}
+            contentFit="cover"
+            cachePolicy="memory-disk"
+            transition={150}
+            recyclingKey={uri}
+            onError={() => setAttempt((value) => value + 1)}
+          />
+        ) : (
+          <Icon name="movie" size={30} color={CINEMAX.muted} />
+        )}
+      </View>
       <Text style={[styles.posterTitle, { color: CINEMAX.white }]} numberOfLines={2}>{title}</Text>
       {meta ? <Text style={[styles.posterMeta, { color: CINEMAX.muted }]} numberOfLines={1}>{meta}</Text> : null}
     </Pressable>
@@ -141,16 +158,21 @@ export function PosterRail({ items, onPress }: { items: PosterItem[]; onPress?: 
       maxToRenderPerBatch={6}
       windowSize={5}
       renderItem={({ item, index }) => (
-        <PosterCard title={item.title} meta={item.meta} image={item.image} onPress={() => onPress?.(item, index)} />
+        <PosterCard title={item.title} meta={item.meta} image={item.image} fallbackImage={item.fallbackImage} onPress={() => onPress?.(item, index)} />
       )}
     />
   );
 }
 
-export function Hero({ title, subtitle, image, cta = "Watch now", onPress }: { title: string; subtitle: string; image: string; cta?: string; onPress?: () => void }) {
+export function Hero({ title, subtitle, image, fallbackImage, cta = "Watch now", onPress }: { title: string; subtitle: string; image: string; fallbackImage?: string; cta?: string; onPress?: () => void }) {
+  const candidates = [image, fallbackImage ?? ""].filter(Boolean);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => { setAttempt(0); }, [image, fallbackImage]);
+  const uri = candidates[attempt] ?? "";
   return (
-    <View style={styles.hero}>
-      <ExpoImage source={{ uri: image }} style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }} contentFit="cover" cachePolicy="memory-disk" transition={200} />
+    <View style={[styles.hero, { backgroundColor: "#1A0507" }]}>
+      {uri ? <ExpoImage source={{ uri }} style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }} contentFit="cover" cachePolicy="memory-disk" transition={200} priority="high" onError={() => setAttempt((value) => value + 1)} /> : null}
+      <View pointerEvents="none" style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: "62%", backgroundColor: "rgba(0,0,0,0.45)" }} />
       <View style={styles.heroContent}>
         <Text style={styles.heroKicker}>FEATURED TONIGHT</Text>
         <Text style={styles.heroTitle}>{title}</Text>

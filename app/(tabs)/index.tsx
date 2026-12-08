@@ -1,6 +1,6 @@
 import { Href, useRouter } from "expo-router";
 import { Image as ExpoImage } from "expo-image";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native";
 
 import {
@@ -9,14 +9,13 @@ import {
   Chip,
   CINEMAX,
   EmptyState,
-  Hero,
   Icon,
   PosterRail,
   ScreenShell,
   SectionHeader,
-  posterImages,
 } from "@/components/cinemax";
-import { titleToHero, titleToPoster } from "@/lib/moviebox";
+import { HeroCarousel } from "@/components/hero-carousel";
+import { titleToPoster } from "@/lib/moviebox";
 import { useMovieHome } from "@/lib/moviebox-client";
 import { trpc } from "@/lib/trpc";
 import type { SportMatch } from "@shared/live";
@@ -72,15 +71,15 @@ export default function HomeScreen() {
   const openMovies = () => router.push("/movies" as Href);
   const openGenre = (genre: string) => router.push({ pathname: "/movies", params: { genre } });
   const openTitle = (item: { id?: string }) => item.id && router.push({ pathname: "/movie/[id]", params: { id: item.id } });
-  const heroTitle = homeQuery.data?.hero[0] ?? homeQuery.data?.sections[0]?.items[0];
   const sections = homeQuery.data?.sections ?? [];
-  const hero = heroTitle ? titleToHero(heroTitle) : { title: "CINEMAX", subtitle: "Loading your next favorite", image: posterImages[1] };
+  const heroTitles = (homeQuery.data?.hero?.length ? homeQuery.data.hero : sections[0]?.items ?? []).slice(0, 10);
+  const [heroVisible, setHeroVisible] = useState(true);
 
   return (
     <ScreenShell>
       <AppHeader />
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 30 }}>
-        <Hero title={hero.title} subtitle={hero.subtitle} image={hero.image || posterImages[1]} onPress={() => heroTitle && openTitle({ id: heroTitle.id })} />
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 30 }} scrollEventThrottle={100} onScroll={(event) => setHeroVisible(event.nativeEvent.contentOffset.y < 320)}>
+        <HeroCarousel titles={heroTitles} visible={heroVisible} onPress={(title) => openTitle({ id: title.id })} />
         {homeQuery.isLoading ? <View style={{ paddingTop: 18 }}><ActivityIndicator color={CINEMAX.red} /></View> : null}
         {homeQuery.isError ? <View style={{ margin: 16, padding: 14, borderRadius: 16, backgroundColor: "#2A0A0C" }}><Text style={{ color: CINEMAX.white, fontWeight: "800" }}>Cinemax is temporarily unavailable.</Text><Text style={{ color: "#FFB8BA", fontSize: 12, marginTop: 5 }}>Pull to refresh or try again shortly.</Text></View> : null}
         <SectionHeader title="Browse by genre" action="" />
