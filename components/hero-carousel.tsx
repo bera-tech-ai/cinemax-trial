@@ -26,6 +26,7 @@ const TRAILER_DELAY_MS = 4_500;
 const NO_TRAILER_ADVANCE_MS = 8_000;
 const DETAIL_WAIT_ADVANCE_MS = 12_000;
 const TRAILER_ERROR_ADVANCE_MS = 4_000;
+const VIEWABILITY_CONFIG = { itemVisiblePercentThreshold: 60 };
 
 function HeroTrailer({ uri, onEnded, onError }: { uri: string; onEnded: () => void; onError: () => void }) {
   const source = useMemo(
@@ -268,11 +269,6 @@ export function HeroCarousel({
     return () => clearTimeout(timer);
   }, [activeDetail, activeTitle, canPlay, trailerFailed, trailerPlaying]);
 
-  // Stop the trailer the moment Home loses focus or the hero scrolls away.
-  useEffect(() => {
-    if (!canPlay) setTrailerPlaying(false);
-  }, [canPlay]);
-
   // Auto-advance when there is no trailer to hold the slide. While a trailer
   // plays, its end advances instead (onTrailerEnded below).
   useEffect(() => {
@@ -288,16 +284,13 @@ export function HeroCarousel({
     return () => clearTimeout(timer);
   }, [activeDetail, activeTitle, advance, canPlay, titles.length, trailerFailed, trailerPlaying]);
 
-  const onViewableItemsChanged = useRef(({ viewableItems }: { viewableItems: ViewToken[] }) => {
+  const onViewableItemsChanged = useCallback(({ viewableItems }: { viewableItems: ViewToken[] }) => {
     const first = viewableItems.find((item) => item.isViewable && typeof item.index === "number");
     if (first && typeof first.index === "number") {
-      setActiveIndex((current) => {
-        if (current !== first.index) setTrailerPlaying(false);
-        return first.index as number;
-      });
+      setTrailerPlaying(false);
+      setActiveIndex(first.index);
     }
-  }).current;
-  const viewabilityConfig = useRef({ itemVisiblePercentThreshold: 60 }).current;
+  }, []);
 
   if (!titles.length) {
     return (
@@ -320,7 +313,7 @@ export function HeroCarousel({
         keyExtractor={(item) => item.id}
         getItemLayout={(_, index) => ({ length: width, offset: width * index, index })}
         onViewableItemsChanged={onViewableItemsChanged}
-        viewabilityConfig={viewabilityConfig}
+        viewabilityConfig={VIEWABILITY_CONFIG}
         initialNumToRender={2}
         maxToRenderPerBatch={2}
         windowSize={3}
@@ -329,7 +322,7 @@ export function HeroCarousel({
             title={item}
             detail={details[item.id]}
             width={width}
-            trailerPlaying={trailerPlaying && index === activeIndex}
+            trailerPlaying={trailerPlaying && canPlay && index === activeIndex}
             onPress={() => onPress(item)}
             onTrailerEnded={() => {
               setTrailerPlaying(false);
