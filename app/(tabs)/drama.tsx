@@ -15,7 +15,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { CINEMAX, Icon, Wordmark } from "@/components/cinemax";
-import { buildDramaQueue, dramaShareUrl, extractDramaCatalogue, findDramaIndex, mergeDramaCatalogues, nextDramaIndex, type DramaDetail, type DramaQueueItem, type DramaSeries } from "@/lib/drama-queue";
+import { buildDramaQueue, dramaShareUrl, extractDramaCatalogue, findDramaIndex, mergeDramaCatalogues, nextDramaIndex, orderDramaCatalogueForSession, type DramaDetail, type DramaQueueItem, type DramaSeries } from "@/lib/drama-queue";
 import { dramaEpisodeKey, listDramaLikes, listSavedDramaSeries, toggleDramaLike, toggleSavedDramaSeries } from "@/lib/drama-store";
 import { useMovieHome, useMoviePlayback } from "@/lib/moviebox-client";
 import {
@@ -193,6 +193,10 @@ export default function DramaScreen() {
   const params = useLocalSearchParams<{ seriesId?: string; season?: string; episode?: string; nonce?: string }>();
   const homeQuery = useMovieHome({ staleTime: 5 * 60 * 1000 });
   const [mode, setMode] = useState<Mode>("for-you");
+  // One random seed per app session: the For You feed order is shuffled from
+  // it, so each launch opens on a different drama. Fixed for the life of the
+  // screen — never reshuffled mid-session.
+  const [sessionSeed] = useState(() => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`);
   const [extraSeries, setExtraSeries] = useState<DramaSeries | null>(null);
   const [phoneItems, setPhoneItems] = useState<DramaSeries[]>([]);
   const [phoneLoading, setPhoneLoading] = useState(false);
@@ -230,15 +234,26 @@ export default function DramaScreen() {
   }, []);
 
   const serverCatalogue = useMemo(() => extractDramaCatalogue(homeQuery.data), [homeQuery.data]);
+  const mergedCatalogue = useMemo(
+    () => mergeDramaCatalogues(serverCatalogue, phoneItems),
+    [serverCatalogue, phoneItems],
+  );
+  // Stable order: Following list and deep-link lookup.
   const catalogue = useMemo(() => {
-    const merged = mergeDramaCatalogues(serverCatalogue, phoneItems);
-    if (extraSeries && !merged.some((item) => item.id === extraSeries.id)) return [extraSeries, ...merged];
-    return merged;
-  }, [serverCatalogue, phoneItems, extraSeries]);
+    if (extraSeries && !mergedCatalogue.some((item) => item.id === extraSeries.id)) return [extraSeries, ...mergedCatalogue];
+    return mergedCatalogue;
+  }, [mergedCatalogue, extraSeries]);
+  // For You order: shuffled per session (random starting drama, growth
+  // batches slot in at random positions, existing order never changes).
+  const forYouCatalogue = useMemo(() => {
+    const shuffled = orderDramaCatalogueForSession(mergedCatalogue, sessionSeed);
+    if (extraSeries && !shuffled.some((item) => item.id === extraSeries.id)) return [extraSeries, ...shuffled];
+    return shuffled;
+  }, [mergedCatalogue, extraSeries, sessionSeed]);
 
   const visibleCatalogue = useMemo(
-    () => (mode === "following" ? catalogue.filter((item) => savedIds.includes(item.id)) : catalogue),
-    [catalogue, mode, savedIds],
+    () => (mode === "following" ? catalogue.filter((item) => savedIds.includes(item.id)) : forYouCatalogue),
+    [catalogue, forYouCatalogue, mode, savedIds],
   );
 
   const queue = useMemo(() => buildDramaQueue(visibleCatalogue, details), [visibleCatalogue, details]);
@@ -377,6 +392,22 @@ export default function DramaScreen() {
     if (!windowItems.length) return;
     let cancelled = false;
     void (async () => {
+      if (!currentSeriesId) {
+        // Initial load: the shuffled first series may be a slow
+        // phone-discovered one, so race a wider batch in parallel — the
+        // first few in feed order plus a couple of proven server-row
+        // series wherever the shuffle placed them. Whichever resolves
+        // first starts the feed (queue order is still the shuffled order,
+        // and the current-episode key keeps the viewer put when earlier
+        // series land), so a slow or unplayable opener never leaves a
+        // stuck first screen.
+        const firstFew = windowItems.slice(0, 4);
+        const serverPicks = visibleCatalogue
+          .filter((item) => item.source === "server" && unresolved(item) && !firstFew.some((entry) => entry.id === item.id))
+          .slice(0, 2);
+        await Promise.all([...firstFew, ...serverPicks].map((item) => loadDetail(item)));
+        return;
+      }
       await Promise.all(windowItems.slice(0, 3).map((item) => loadDetail(item)));
       for (const item of windowItems.slice(3)) {
         if (cancelled) return;

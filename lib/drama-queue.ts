@@ -98,10 +98,10 @@ export function dramaDeepLink(seriesId: string, episode: number, season = 1): st
 
 /**
  * Merge the proven server row with phone-direct discoveries: de-duplicated by
- * series ID (server copy wins), first two server series lead so the feed
- * starts instantly on proven-playable titles, then phone discoveries with the
- * remaining server series interspersed so new dramas are reachable by skip
- * without wading through the whole server row first.
+ * series ID (server copy wins), first two server series lead, then phone
+ * discoveries with the remaining server series interspersed. This is the
+ * stable catalogue order (Following list, deep-link lookup); the For You feed
+ * shuffles it per session via orderDramaCatalogueForSession.
  */
 export function mergeDramaCatalogues(server: DramaSeries[], phone: DramaSeries[]): DramaSeries[] {
   const seen = new Set<string>();
@@ -122,4 +122,38 @@ export function mergeDramaCatalogues(server: DramaSeries[], phone: DramaSeries[]
   });
   merged.push(...rest);
   return merged;
+}
+
+/** Stable pseudo-random rank in [0, 1) for a series within one session. */
+function dramaSessionRank(seed: string, seriesId: string): number {
+  const value = `${seed}|${seriesId}`;
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < value.length; index += 1) {
+    hash ^= value.charCodeAt(index);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  // Murmur3-style finalizer so similar series IDs spread across the range.
+  hash ^= hash >>> 16;
+  hash = Math.imul(hash, 0x85ebca6b);
+  hash ^= hash >>> 13;
+  hash = Math.imul(hash, 0xc2b2ae35);
+  hash ^= hash >>> 16;
+  return (hash >>> 0) / 4294967296;
+}
+
+/**
+ * TikTok-style For You order for one app session: every series gets a random
+ * rank from the session seed, so the feed opens on a different drama each
+ * launch instead of always the first server-row title. Because ranks depend
+ * only on (seed, series ID), the relative order of series already in the
+ * feed never changes mid-session — growth batches slot in at random
+ * positions rather than provider order, and the playing episode is never
+ * yanked by a reshuffle.
+ */
+export function orderDramaCatalogueForSession(items: DramaSeries[], seed: string): DramaSeries[] {
+  const ranks = new Map(items.map((item) => [item.id, dramaSessionRank(seed, item.id)]));
+  return [...items].sort((a, b) => {
+    const byRank = (ranks.get(a.id) ?? 0) - (ranks.get(b.id) ?? 0);
+    return byRank !== 0 ? byRank : a.id.localeCompare(b.id);
+  });
 }

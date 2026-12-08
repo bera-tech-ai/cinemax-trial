@@ -47,7 +47,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create ui-v17 android/app/build/outputs/apk/release/app-release.apk \
-            --title "Cinemax 1.3.11 — Full short-drama catalogue" \
-            --notes "The Drama tab now fetches the full short-drama catalogue directly from the phone (new releases + most trending, English-filtered, paginated) and merges it with the trending row, so there are far more than 10 dramas. Falls back to the trending row if the phone-direct fetch fails. The Shorts probe test entry is removed." \
-          || gh release upload ui-v17 android/app/build/outputs/apk/release/app-release.apk --clobber
+          gh release create ui-v18 android/app/build/outputs/apk/release/app-release.apk \
+            --title "Cinemax 1.3.12 — Random Drama feed order" \
+            --notes "The Drama For You feed is now shuffled every app launch, so it no longer always opens with the same drama. Order stays stable while watching, new catalogue batches slot in at random positions, and Following keeps its usual order." \
+          || gh release upload ui-v18 android/app/build/outputs/apk/release/app-release.apk --clobber

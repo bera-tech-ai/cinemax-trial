@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { buildDramaQueue, dramaDeepLink, dramaShareUrl, extractDramaCatalogue, findDramaIndex, mergeDramaCatalogues, nextDramaIndex } from "../lib/drama-queue";
+import { buildDramaQueue, dramaDeepLink, dramaShareUrl, extractDramaCatalogue, findDramaIndex, mergeDramaCatalogues, nextDramaIndex, orderDramaCatalogueForSession } from "../lib/drama-queue";
 import type { MovieDetail, MovieHome, MovieTitle } from "../shared/moviebox";
 
 function title(id: string, name: string): MovieTitle {
@@ -51,5 +51,46 @@ describe("drama queue", () => {
   it("builds share and deep links", () => {
     expect(dramaShareUrl("1497867462384180128", 1)).toBe("https://berahost-gbyspbc3.manus.space/web/site-ca040c0e3d56e8/drama/1497867462384180128/1");
     expect(dramaDeepLink("1497867462384180128", 3, 2)).toBe("cinemax://drama/1497867462384180128/3?season=2");
+  });
+
+  it("shuffles the For You order per session without losing or duplicating series", () => {
+    const catalogue = Array.from({ length: 10 }, (_, index) => title(`s${index + 1}`, `Series ${index + 1}`));
+    const first = orderDramaCatalogueForSession(catalogue, "seed-a").map((item) => item.id);
+    const second = orderDramaCatalogueForSession(catalogue, "seed-b").map((item) => item.id);
+    // A permutation: every series exactly once, input untouched.
+    expect([...first].sort()).toEqual(catalogue.map((item) => item.id).sort());
+    expect(catalogue.map((item) => item.id)).toEqual(["s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9", "s10"]);
+    // Different session, different order and different starting drama.
+    expect(first).not.toEqual(second);
+    expect(first[0]).not.toBe(second[0]);
+    expect(first[0]).not.toBe("s1");
+    // Same session seed is deterministic.
+    expect(orderDramaCatalogueForSession(catalogue, "seed-a").map((item) => item.id)).toEqual(first);
+  });
+
+  it("keeps existing order stable when a growth batch arrives shuffled", () => {
+    const initial = Array.from({ length: 10 }, (_, index) => title(`s${index + 1}`, `Series ${index + 1}`));
+    const growth = Array.from({ length: 10 }, (_, index) => title(`p${index + 1}`, `Phone ${index + 1}`));
+    const before = orderDramaCatalogueForSession(initial, "seed-a").map((item) => item.id);
+    const after = orderDramaCatalogueForSession([...initial, ...growth], "seed-a").map((item) => item.id);
+    // No reshuffle mid-session: series already in the feed keep their
+    // relative order; new arrivals slot in at random positions, not
+    // appended in provider order.
+    expect(after.filter((id) => id.startsWith("s"))).toEqual(before);
+    expect(after.filter((id) => id.startsWith("p"))).not.toEqual(growth.map((item) => item.id));
+    expect(after.slice(0, 10)).not.toEqual(before);
+  });
+
+  it("preserves the current episode when shuffled growth inserts series ahead of it", () => {
+    const initial = [title("s1", "One"), title("s2", "Two"), title("s3", "Three")];
+    const growth = [title("p1", "Phone One"), title("p2", "Phone Two")];
+    const details = Object.fromEntries([...initial, ...growth].map((item) => [item.id, detail(item, [{ season: 1, maxEpisode: 2 }])]));
+    const queueBefore = buildDramaQueue(orderDramaCatalogueForSession(initial, "seed-a"), details);
+    const currentKey = queueBefore[2].key;
+    const [seriesId, season, episode] = currentKey.split("|");
+    const queueAfter = buildDramaQueue(orderDramaCatalogueForSession([...initial, ...growth], "seed-a"), details);
+    const indexAfter = findDramaIndex(queueAfter, seriesId, Number(season), Number(episode));
+    expect(indexAfter).toBeGreaterThanOrEqual(0);
+    expect(queueAfter[indexAfter].key).toBe(currentKey);
   });
 });
