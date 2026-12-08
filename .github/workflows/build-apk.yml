@@ -47,7 +47,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create ui-v20 android/app/build/outputs/apk/release/app-release.apk \
-            --title "Cinemax 1.3.14 — Push notifications" \
-            --notes "Cinemax can now send you notifications — new dramas, releases and alerts — with no account needed. Allow notifications when Android asks. Tapping a notification opens the app, straight to the drama when the alert links to one." \
-          || gh release upload ui-v20 android/app/build/outputs/apk/release/app-release.apk --clobber
+          gh release create ui-v21 android/app/build/outputs/apk/release/app-release.apk \
+            --title "Cinemax 1.3.15 — Smoother Drama transitions" \
+            --notes "Drama transitions are smoother: no more flicker or rushing past a drama when an episode ends or you tap Next drama. The next episode poster stays until playback starts, and long jumps land instantly instead of flying through episodes." \
+          || gh release upload ui-v21 android/app/build/outputs/apk/release/app-release.apk --clobber

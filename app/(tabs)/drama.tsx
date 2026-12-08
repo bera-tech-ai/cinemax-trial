@@ -1,7 +1,7 @@
 import { Image as ExpoImage } from "expo-image";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useVideoPlayer, VideoView } from "expo-video";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
@@ -20,7 +20,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { CINEMAX, Icon, Wordmark } from "@/components/cinemax";
 import { artworkChain } from "@/lib/artwork";
 import { mergeDramaSearchResults, searchDramas } from "@/lib/drama-search";
-import { buildDramaQueue, dramaShareUrl, extractDramaCatalogue, findDramaIndex, mergeDramaCatalogues, nextDramaIndex, orderDramaCatalogueForSession, type DramaDetail, type DramaQueueItem, type DramaSeries } from "@/lib/drama-queue";
+import { buildDramaQueue, canStartDramaTransition, dramaShareUrl, extractDramaCatalogue, findDramaIndex, isCurrentDramaEnd, mergeDramaCatalogues, nextDramaIndex, orderDramaCatalogueForSession, shouldAnimateDramaJump, type DramaDetail, type DramaQueueItem, type DramaSeries } from "@/lib/drama-queue";
 import { dramaEpisodeKey, listDramaLikes, listSavedDramaSeries, toggleDramaLike, toggleSavedDramaSeries } from "@/lib/drama-store";
 import { useMovieHome, useMoviePlayback } from "@/lib/moviebox-client";
 import {
@@ -64,7 +64,7 @@ function EpisodePage({ item, height, active, near, focused, liked, saved, onEnde
   focused: boolean;
   liked: boolean;
   saved: boolean;
-  onEnded: () => void;
+  onEnded: (key: string) => void;
   onToggleLike: () => void;
   onToggleSave: () => void;
   onShare: () => void;
@@ -98,6 +98,11 @@ function EpisodePage({ item, height, active, near, focused, liked, saved, onEnde
   const [pausedByUser, setPausedByUser] = useState(false);
   const [progress, setProgress] = useState(0);
   const [playerError, setPlayerError] = useState(false);
+  // The poster stays over the video surface until playback actually starts.
+  // Hiding it as soon as a stream URL exists (the old behaviour) flashed a
+  // black surface on every transition while the first frame buffered.
+  const [startedForUrl, setStartedForUrl] = useState("");
+  const hasStarted = Boolean(streamUrl) && startedForUrl === streamUrl;
   const endedRef = useRef(false);
   const onEndedRef = useRef(onEnded);
   useEffect(() => { onEndedRef.current = onEnded; }, [onEnded]);
@@ -114,11 +119,17 @@ function EpisodePage({ item, height, active, near, focused, liked, saved, onEnde
     const endSub = player.addListener("playToEnd", () => {
       if (endedRef.current) return;
       endedRef.current = true;
-      onEndedRef.current();
+      // Report WHICH episode ended: the parent ignores end events from
+      // pre-buffered or just-left pages so they cannot advance the feed.
+      onEndedRef.current(item.key);
     });
     const timeSub = player.addListener("timeUpdate", ({ currentTime }) => {
+      if (currentTime > 0.05) setStartedForUrl(streamUrl);
       const duration = player.duration || 0;
       if (duration > 0) setProgress(Math.min(1, Math.max(0, currentTime / duration)));
+    });
+    const playingSub = player.addListener("playingChange", ({ isPlaying }) => {
+      if (isPlaying) setStartedForUrl(streamUrl);
     });
     const statusSub = player.addListener("statusChange", ({ status }) => {
       if (status === "error") setPlayerError(true);
@@ -127,8 +138,8 @@ function EpisodePage({ item, height, active, near, focused, liked, saved, onEnde
         if (active && focused && !pausedByUser) { try { player.play(); } catch { /* ignore */ } }
       }
     });
-    return () => { endSub.remove(); timeSub.remove(); statusSub.remove(); };
-  }, [player, active, focused, pausedByUser]);
+    return () => { endSub.remove(); timeSub.remove(); playingSub.remove(); statusSub.remove(); };
+  }, [player, active, focused, pausedByUser, item.key, streamUrl]);
 
   const episodeCover = (item.detail.episodes[String(item.season)] ?? []).find((entry) => entry.number === item.episode)?.image;
   const poster = episodeCover || item.detail.cover || item.series.cover || item.detail.backdrop || item.series.backdrop;
@@ -137,9 +148,14 @@ function EpisodePage({ item, height, active, near, focused, liked, saved, onEnde
 
   return (
     <View style={{ height, backgroundColor: "#000000", overflow: "hidden" }}>
-      {poster ? <ExpoImage source={{ uri: poster }} style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, opacity: streamUrl ? 0 : 0.75 }} contentFit="cover" cachePolicy="memory-disk" /> : null}
       {streamUrl ? (
-        <VideoView player={player} style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }} nativeControls={false} contentFit="cover" allowsPictureInPicture={false} />
+        // textureView: neighbouring pages overlap during a swipe, where
+        // Android SurfaceView flashes black; TextureView composites with
+        // the list and keeps its last frame.
+        <VideoView player={player} style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }} nativeControls={false} contentFit="cover" allowsPictureInPicture={false} surfaceType="textureView" />
+      ) : null}
+      {poster && !hasStarted ? (
+        <ExpoImage pointerEvents="none" source={{ uri: poster }} style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, opacity: streamUrl ? 1 : 0.75 }} contentFit="cover" cachePolicy="memory-disk" />
       ) : null}
       <Pressable
         onPress={() => setPausedByUser((value) => !value)}
@@ -279,6 +295,13 @@ export default function DramaScreen() {
   const currentIndexRef = useRef(0);
   useEffect(() => { currentIndexRef.current = currentIndex; }, [currentIndex]);
   const currentKeyRef = useRef("");
+  const pageHeightRef = useRef(0);
+  // In-flight programmatic transition (auto-advance / Next drama / growth
+  // correction): viewability reports for intermediate pages are ignored
+  // until the target lands, so a passing page can never steal the current
+  // episode or start playing mid-transition.
+  const transitionRef = useRef<{ targetKey: string; startedAt: number } | null>(null);
+  const lastTransitionAtRef = useRef(0);
   const phoneStateRef = useRef<PhoneSourceState[] | null>(null);
   const phoneStartedRef = useRef(false);
   const phoneLoadingRef = useRef(false);
@@ -395,10 +418,18 @@ export default function DramaScreen() {
 
   const scrollTo = useCallback((index: number, animated = true) => {
     if (index < 0) return;
-    currentKeyRef.current = queueRef.current[index]?.key ?? currentKeyRef.current;
+    const targetKey = queueRef.current[index]?.key ?? "";
+    currentKeyRef.current = targetKey || currentKeyRef.current;
+    transitionRef.current = { targetKey, startedAt: Date.now() };
+    lastTransitionAtRef.current = Date.now();
     setCurrentIndex(index);
+    // Exact-offset scroll, animated only for adjacent pages: a Next-drama
+    // or wrap-around target sits dozens of episodes away, and animating
+    // that distance rushes flickering through every episode in between.
+    const shouldAnimate = animated && shouldAnimateDramaJump(currentIndexRef.current, index);
+    const offset = index * pageHeightRef.current;
     requestAnimationFrame(() => {
-      try { listRef.current?.scrollToIndex({ index, animated }); } catch { /* list not laid out yet */ }
+      try { listRef.current?.scrollToOffset({ offset, animated: shouldAnimate }); } catch { /* list not laid out yet */ }
     });
   }, []);
 
@@ -494,20 +525,31 @@ export default function DramaScreen() {
   }, [mode, phoneHasMore, phoneLoading, currentCatalogueIndex, visibleCatalogue, queue.length, details, failedIds, loadPhoneBatch]);
 
   // Keep the playing episode stable when catalogue growth inserts series
-  // ahead of it: follow the current episode key to its new index.
-  useEffect(() => {
+  // ahead of it: follow the current episode key to its new index. This runs
+  // as a layout effect with an immediate offset correction — the old
+  // effect + requestAnimationFrame version let the shifted list paint for
+  // a frame (another drama flashing on screen) before snapping back.
+  useLayoutEffect(() => {
+    if (!queue.length) return;
+    if (!currentKeyRef.current) {
+      currentKeyRef.current = queue[currentIndexRef.current]?.key ?? "";
+      return;
+    }
     const key = currentKeyRef.current;
-    if (!key || !queue.length) return;
     const index = queue.findIndex((item) => item.key === key);
     if (index >= 0 && index !== currentIndexRef.current) {
+      transitionRef.current = { targetKey: key, startedAt: Date.now() };
       setCurrentIndex(index);
-      requestAnimationFrame(() => {
-        try { listRef.current?.scrollToIndex({ index, animated: false }); } catch { /* list not laid out yet */ }
-      });
+      try { listRef.current?.scrollToOffset({ offset: index * pageHeightRef.current, animated: false }); } catch { /* list not laid out yet */ }
     }
   }, [queue]);
 
-  const advance = useCallback(() => {
+  const advance = useCallback((endedKey: string) => {
+    // One end event = exactly one advance, and only from the episode that
+    // is actually current. A pre-buffered/just-left page ending, or a
+    // duplicate event during the transition, must not rush past a drama.
+    if (!isCurrentDramaEnd(endedKey, currentKeyRef.current)) return;
+    if (!canStartDramaTransition(lastTransitionAtRef.current, Date.now())) return;
     const items = queueRef.current;
     const index = currentIndexRef.current;
     if (!items.length) return;
@@ -517,6 +559,7 @@ export default function DramaScreen() {
   }, [allVisibleLoaded, scrollTo]);
 
   const skipDrama = useCallback(() => {
+    if (!canStartDramaTransition(lastTransitionAtRef.current, Date.now())) return;
     const items = queueRef.current;
     if (!items.length) return;
     const target = nextDramaIndex(items, currentIndexRef.current);
@@ -548,17 +591,25 @@ export default function DramaScreen() {
 
   const onViewableItemsChanged = useRef(({ viewableItems }: { viewableItems: ViewToken[] }) => {
     const first = viewableItems.find((entry) => entry.isViewable && typeof entry.index === "number");
-    if (first && typeof first.index === "number") {
-      setCurrentIndex(first.index);
-      const item = first.item as DramaQueueItem | undefined;
-      if (item?.key) currentKeyRef.current = item.key;
+    if (!first || typeof first.index !== "number") return;
+    const item = first.item as DramaQueueItem | undefined;
+    const transition = transitionRef.current;
+    if (transition && Date.now() - transition.startedAt < 1200) {
+      // Mid-transition: only the target page may become current. Pages
+      // flashing past (or shifted into view by a growth insertion) must
+      // not overwrite the current episode or start playing.
+      if (item?.key !== transition.targetKey) return;
+      transitionRef.current = null;
     }
+    setCurrentIndex(first.index);
+    if (item?.key) currentKeyRef.current = item.key;
   }).current;
 
   const switchMode = (next: Mode) => {
     if (next === mode) return;
     setMode(next);
     setPendingAction(null);
+    transitionRef.current = null;
     currentKeyRef.current = "";
     setCurrentIndex(0);
     requestAnimationFrame(() => { try { listRef.current?.scrollToOffset({ offset: 0, animated: false }); } catch { /* ignore */ } });
@@ -815,7 +866,7 @@ export default function DramaScreen() {
   }
 
   return (
-    <View style={{ flex: 1, backgroundColor: "#000000" }} onLayout={(event) => setPageHeight(event.nativeEvent.layout.height)}>
+    <View style={{ flex: 1, backgroundColor: "#000000" }} onLayout={(event) => { pageHeightRef.current = event.nativeEvent.layout.height; setPageHeight(event.nativeEvent.layout.height); }}>
       {pageHeight > 0 ? (
         <FlatList
           ref={listRef}
@@ -834,7 +885,14 @@ export default function DramaScreen() {
           viewabilityConfig={{ itemVisiblePercentThreshold: 80 }}
           onMomentumScrollEnd={(event) => {
             const index = Math.round(event.nativeEvent.contentOffset.y / pageHeight);
-            if (index >= 0 && index < queue.length) setCurrentIndex(index);
+            if (index >= 0 && index < queue.length) {
+              // Settled: wherever the pager stopped is current (covers a
+              // manual swipe interrupting a programmatic transition).
+              transitionRef.current = null;
+              setCurrentIndex(index);
+              const item = queueRef.current[index];
+              if (item?.key) currentKeyRef.current = item.key;
+            }
           }}
           renderItem={({ item, index }) => (
             <EpisodePage

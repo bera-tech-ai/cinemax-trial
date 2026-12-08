@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { buildDramaQueue, dramaDeepLink, dramaShareUrl, extractDramaCatalogue, findDramaIndex, mergeDramaCatalogues, nextDramaIndex, orderDramaCatalogueForSession } from "../lib/drama-queue";
+import { buildDramaQueue, canStartDramaTransition, DRAMA_TRANSITION_GUARD_MS, dramaDeepLink, dramaShareUrl, extractDramaCatalogue, findDramaIndex, isCurrentDramaEnd, mergeDramaCatalogues, nextDramaIndex, orderDramaCatalogueForSession, shouldAnimateDramaJump } from "../lib/drama-queue";
 import type { MovieDetail, MovieHome, MovieTitle } from "../shared/moviebox";
 
 function title(id: string, name: string): MovieTitle {
@@ -92,5 +92,31 @@ describe("drama queue", () => {
     const indexAfter = findDramaIndex(queueAfter, seriesId, Number(season), Number(episode));
     expect(indexAfter).toBeGreaterThanOrEqual(0);
     expect(queueAfter[indexAfter].key).toBe(currentKey);
+  });
+});
+
+describe("drama transition guards", () => {
+  it("only honours an end event from the current episode", () => {
+    expect(isCurrentDramaEnd("a|1|2", "a|1|2")).toBe(true);
+    // A pre-buffered or just-left page finishing must not advance the feed.
+    expect(isCurrentDramaEnd("a|1|3", "a|1|2")).toBe(false);
+    expect(isCurrentDramaEnd("", "a|1|2")).toBe(false);
+  });
+
+  it("blocks back-to-back programmatic transitions", () => {
+    const startedAt = 10_000;
+    expect(canStartDramaTransition(startedAt, startedAt)).toBe(false);
+    expect(canStartDramaTransition(startedAt, startedAt + DRAMA_TRANSITION_GUARD_MS - 1)).toBe(false);
+    expect(canStartDramaTransition(startedAt, startedAt + DRAMA_TRANSITION_GUARD_MS)).toBe(true);
+    expect(canStartDramaTransition(0, startedAt)).toBe(true);
+  });
+
+  it("animates only adjacent jumps, never a rush through episodes", () => {
+    expect(shouldAnimateDramaJump(4, 5)).toBe(true);
+    expect(shouldAnimateDramaJump(5, 4)).toBe(true);
+    // Next-drama targets sit a whole series away; wrap-around returns to 0.
+    expect(shouldAnimateDramaJump(4, 55)).toBe(false);
+    expect(shouldAnimateDramaJump(120, 0)).toBe(false);
+    expect(shouldAnimateDramaJump(4, 4)).toBe(false);
   });
 });

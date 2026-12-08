@@ -86,6 +86,37 @@ export function nextDramaIndex(queue: DramaQueueItem[], fromIndex: number): numb
   return wrapped >= 0 ? wrapped : 0;
 }
 
+/**
+ * Transition guards for the paging feed. An episode-end event is only
+ * honoured from the episode that is actually current (a pre-buffered or
+ * just-left page finishing must not advance the feed), and programmatic
+ * transitions (auto-advance, Next drama) cannot start back-to-back, so one
+ * end event or double-tap can never rush past a drama.
+ */
+export const DRAMA_TRANSITION_GUARD_MS = 650;
+
+export function isCurrentDramaEnd(endedKey: string, currentKey: string): boolean {
+  return Boolean(endedKey) && endedKey === currentKey;
+}
+
+export function canStartDramaTransition(
+  lastStartedAt: number,
+  now: number,
+  guardMs: number = DRAMA_TRANSITION_GUARD_MS,
+): boolean {
+  return now - lastStartedAt >= guardMs;
+}
+
+/**
+ * Only adjacent pages animate. Next-drama and wrap-around targets can be
+ * dozens of episodes away; animating that scroll flies through every
+ * intermediate episode (the flicker/rush Bera reported), so long jumps
+ * land instantly instead.
+ */
+export function shouldAnimateDramaJump(fromIndex: number, toIndex: number): boolean {
+  return Math.abs(toIndex - fromIndex) === 1;
+}
+
 export function dramaShareUrl(seriesId: string, episode: number, season = 1): string {
   const base = `${DRAMA_SHARE_BASE}/drama/${encodeURIComponent(seriesId)}/${episode}`;
   return season > 1 ? `${base}?season=${season}` : base;
