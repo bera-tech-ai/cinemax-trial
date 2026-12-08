@@ -1,20 +1,25 @@
 import { Image as ExpoImage } from "expo-image";
-import { Href, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useVideoPlayer, VideoView } from "expo-video";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
+  Modal,
   Platform,
   Pressable,
   Share,
   Text,
+  TextInput,
+  useWindowDimensions,
   View,
   type ViewToken,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { CINEMAX, Icon, Wordmark } from "@/components/cinemax";
+import { artworkChain } from "@/lib/artwork";
+import { mergeDramaSearchResults, searchDramas } from "@/lib/drama-search";
 import { buildDramaQueue, dramaShareUrl, extractDramaCatalogue, findDramaIndex, mergeDramaCatalogues, nextDramaIndex, orderDramaCatalogueForSession, type DramaDetail, type DramaQueueItem, type DramaSeries } from "@/lib/drama-queue";
 import { dramaEpisodeKey, listDramaLikes, listSavedDramaSeries, toggleDramaLike, toggleSavedDramaSeries } from "@/lib/drama-store";
 import { useMovieHome, useMoviePlayback } from "@/lib/moviebox-client";
@@ -24,6 +29,7 @@ import {
   initialPhoneCatalogueState,
   loadCachedPhoneCatalogue,
   saveCachedPhoneCatalogue,
+  searchPhoneDramas,
   type PhoneSourceState,
 } from "@/lib/shorts-direct";
 
@@ -187,6 +193,57 @@ function EpisodePage({ item, height, active, near, focused, liked, saved, onEnde
   );
 }
 
+function DramaSearchCard({ item, width, liked, saved, onPress }: {
+  item: DramaSeries;
+  width: number;
+  liked: boolean;
+  saved: boolean;
+  onPress: () => void;
+}) {
+  const candidates = artworkChain(360, item.cover, item.backdrop);
+  const [attemptState, setAttemptState] = useState({ id: item.id, attempt: 0 });
+  const attempt = attemptState.id === item.id ? attemptState.attempt : 0;
+  const uri = candidates[attempt] ?? "";
+  const meta = item.episodesTotal
+    ? `${item.episodesTotal} episodes`
+    : [item.genre, item.year].filter(Boolean).join(" · ") || "Short Drama";
+  return (
+    <Pressable onPress={onPress} style={({ pressed }) => [{ width }, pressed && { opacity: 0.75 }]} accessibilityLabel={`Open ${item.title}`}>
+      <View style={{ width, height: width * 1.42, borderRadius: 12, backgroundColor: CINEMAX.surface, overflow: "hidden", alignItems: "center", justifyContent: "center" }}>
+        {uri ? (
+          <ExpoImage
+            source={{ uri }}
+            style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }}
+            contentFit="cover"
+            cachePolicy="memory-disk"
+            transition={150}
+            recyclingKey={uri}
+            onError={() => setAttemptState({ id: item.id, attempt: attempt + 1 })}
+          />
+        ) : (
+          <Icon name="movie" size={30} color={CINEMAX.muted} />
+        )}
+        {liked || saved ? (
+          <View style={{ position: "absolute", top: 6, left: 6, flexDirection: "row", gap: 4 }}>
+            {liked ? (
+              <View style={{ width: 24, height: 24, borderRadius: 12, backgroundColor: "rgba(5,5,5,0.72)", alignItems: "center", justifyContent: "center" }}>
+                <Icon name="favorite" size={14} color={CINEMAX.red} />
+              </View>
+            ) : null}
+            {saved ? (
+              <View style={{ width: 24, height: 24, borderRadius: 12, backgroundColor: "rgba(5,5,5,0.72)", alignItems: "center", justifyContent: "center" }}>
+                <Icon name="bookmark" size={14} color={CINEMAX.red} />
+              </View>
+            ) : null}
+          </View>
+        ) : null}
+      </View>
+      <Text style={{ color: CINEMAX.white, fontSize: 12, fontWeight: "800", marginTop: 7 }} numberOfLines={2}>{item.title}</Text>
+      <Text style={{ color: CINEMAX.muted, fontSize: 11, marginTop: 2 }} numberOfLines={1}>{meta}</Text>
+    </Pressable>
+  );
+}
+
 export default function DramaScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -208,6 +265,11 @@ export default function DramaScreen() {
   const [pageHeight, setPageHeight] = useState(0);
   const [focused, setFocused] = useState(true);
   const [pendingAction, setPendingAction] = useState<"advance" | "skip" | null>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [remoteMatches, setRemoteMatches] = useState<DramaSeries[]>([]);
+  const [remoteStatus, setRemoteStatus] = useState<"idle" | "searching" | "done" | "error">("idle");
+  const { width: windowWidth } = useWindowDimensions();
   const [failedIds, setFailedIds] = useState<string[]>([]);
   const listRef = useRef<FlatList<DramaQueueItem>>(null);
   const detailsRef = useRef<Record<string, DramaDetail>>({});
@@ -221,10 +283,14 @@ export default function DramaScreen() {
   const phoneStartedRef = useRef(false);
   const phoneLoadingRef = useRef(false);
   const phoneItemsRef = useRef<DramaSeries[]>([]);
+  const searchAbortRef = useRef<AbortController | null>(null);
+  const searchGenerationRef = useRef(0);
   useEffect(() => { phoneItemsRef.current = phoneItems; }, [phoneItems]);
 
   useFocusEffect(useCallback(() => {
     setFocused(true);
+    void listDramaLikes().then(setLikedKeys).catch(() => undefined);
+    void listSavedDramaSeries().then(setSavedIds).catch(() => undefined);
     return () => setFocused(false);
   }, []));
 
@@ -509,6 +575,192 @@ export default function DramaScreen() {
     } catch { /* user dismissed the share sheet */ }
   };
 
+
+  /* ---------------------------------------------------------------- */
+  /* Drama-only search: instant local matches + phone-direct depth.   */
+  /* The provider's normal search does not index short dramas, so     */
+  /* depth comes from paging the phone-direct catalogue sources.      */
+  /* ---------------------------------------------------------------- */
+  const searchPool = useMemo(
+    () => catalogue.map((item) => {
+      const detail = details[item.id];
+      const total = detail ? detail.seasons.reduce((sum, season) => sum + season.maxEpisode, 0) : 0;
+      return total > 0 && !item.episodesTotal ? { ...item, episodesTotal: total } : item;
+    }),
+    [catalogue, details],
+  );
+  const trimmedQuery = searchQuery.trim();
+  const localResults = useMemo(() => searchDramas(searchPool, trimmedQuery), [searchPool, trimmedQuery]);
+  const searchResults = useMemo(
+    () => mergeDramaSearchResults(localResults, remoteMatches, trimmedQuery),
+    [localResults, remoteMatches, trimmedQuery],
+  );
+  const likedSeriesIds = useMemo(() => new Set(likedKeys.map((key) => key.split("|")[0])), [likedKeys]);
+  const savedSeries = useMemo(() => searchPool.filter((item) => savedIds.includes(item.id)), [searchPool, savedIds]);
+
+  const closeSearch = useCallback(() => {
+    searchGenerationRef.current += 1;
+    searchAbortRef.current?.abort();
+    searchAbortRef.current = null;
+    setRemoteStatus("idle");
+    setSearchOpen(false);
+  }, []);
+
+  const openSearch = useCallback(() => {
+    void listDramaLikes().then(setLikedKeys).catch(() => undefined);
+    void listSavedDramaSeries().then(setSavedIds).catch(() => undefined);
+    setSearchOpen(true);
+  }, []);
+
+  // Debounced phone-direct depth search. Local results above are instant;
+  // this pages the catalogue sources for titles not yet on the phone.
+  // Aborted whenever the query changes or search closes, so it can never
+  // disturb the feed session underneath.
+  useEffect(() => {
+    if (!searchOpen || trimmedQuery.length < 2) return;
+    const generation = ++searchGenerationRef.current;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      searchAbortRef.current?.abort();
+      searchAbortRef.current = controller;
+      setRemoteStatus("searching");
+      void searchPhoneDramas(trimmedQuery, {
+        signal: controller.signal,
+        onMatches: (matches) => {
+          if (searchGenerationRef.current === generation) setRemoteMatches(matches);
+        },
+      }).then((result) => {
+        if (searchGenerationRef.current !== generation) return;
+        setRemoteMatches(result.matches);
+        setRemoteStatus("done");
+        // Keep discoveries: matches join the catalogue (stable session
+        // ranks mean the playing episode is never yanked) and everything
+        // seen is cached, so Following and future searches know them.
+        if (result.matches.length) {
+          setPhoneItems((current) => {
+            const ids = new Set(current.map((item) => item.id));
+            return [...result.matches.filter((item) => !ids.has(item.id)), ...current];
+          });
+        }
+        void saveCachedPhoneCatalogue([...result.matches, ...result.discovered, ...phoneItemsRef.current]);
+      }).catch(() => {
+        if (searchGenerationRef.current === generation) setRemoteStatus("error");
+      });
+    }, 600);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [searchOpen, trimmedQuery]);
+
+  const openSearchResult = (item: DramaSeries) => {
+    closeSearch();
+    router.push({ pathname: "/drama-series/[id]", params: {
+      id: item.id, season: "1", episode: "1",
+      title: item.title, cover: item.cover, source: item.source ?? "",
+      episodesTotal: item.episodesTotal ? String(item.episodesTotal) : "",
+    } });
+  };
+
+  const searchCardWidth = Math.floor((windowWidth - 32 - 16) / 3);
+  const showingSaved = trimmedQuery.length === 0;
+  const searchData = showingSaved ? savedSeries : searchResults;
+
+  const searchOverlay = (
+    <Modal visible={searchOpen} animationType="slide" onRequestClose={closeSearch}>
+      <View style={{ flex: 1, backgroundColor: CINEMAX.bg, paddingTop: insets.top + 10 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 14 }}>
+          <Pressable onPress={closeSearch} hitSlop={10} accessibilityLabel="Back to drama feed" style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: CINEMAX.surfaceRaised, alignItems: "center", justifyContent: "center" }}>
+            <Icon name="arrow-back" size={22} color="#FFFFFF" />
+          </Pressable>
+          <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 14, borderRadius: 20, backgroundColor: CINEMAX.surfaceRaised, borderWidth: 1, borderColor: CINEMAX.border }}>
+            <Icon name="search" size={20} color={CINEMAX.muted} />
+            <TextInput
+              value={searchQuery}
+              onChangeText={(value) => { setSearchQuery(value); setRemoteMatches([]); setRemoteStatus("idle"); }}
+              autoFocus
+              autoCorrect={false}
+              autoCapitalize="none"
+              returnKeyType="search"
+              placeholder="Search short dramas"
+              placeholderTextColor={CINEMAX.muted}
+              style={{ flex: 1, color: CINEMAX.white, paddingVertical: 12, fontSize: 15 }}
+            />
+            {searchQuery ? (
+              <Pressable onPress={() => { setSearchQuery(""); setRemoteMatches([]); setRemoteStatus("idle"); }} hitSlop={8} accessibilityLabel="Clear search">
+                <Icon name="close" size={20} color={CINEMAX.muted} />
+              </Pressable>
+            ) : null}
+          </View>
+        </View>
+
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 18, marginTop: 16, marginBottom: 4 }}>
+          <Text style={{ color: CINEMAX.white, fontSize: 17, fontWeight: "900" }}>
+            {showingSaved ? (savedSeries.length ? "Your saved dramas" : "Search short dramas") : `${searchResults.length} drama${searchResults.length === 1 ? "" : "s"}`}
+          </Text>
+          {remoteStatus === "searching" ? (
+            <>
+              <ActivityIndicator color={CINEMAX.red} size="small" />
+              <Text style={{ color: CINEMAX.muted, fontSize: 12, fontWeight: "700" }}>Searching more dramas…</Text>
+            </>
+          ) : null}
+        </View>
+        {remoteStatus === "error" && !showingSaved ? (
+          <Text style={{ color: "#FFB8BA", fontSize: 12, paddingHorizontal: 18, marginTop: 2 }}>
+            Couldn&apos;t search further right now — showing dramas already on this phone.
+          </Text>
+        ) : null}
+
+        <FlatList
+          data={searchData}
+          keyExtractor={(item) => item.id}
+          numColumns={3}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+          contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 34, flexGrow: 1 }}
+          columnWrapperStyle={{ gap: 8, marginBottom: 16 }}
+          ListEmptyComponent={(
+            <View style={{ flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 32, paddingTop: 60 }}>
+              {showingSaved ? (
+                <>
+                  <Icon name="search" size={42} color={CINEMAX.red} />
+                  <Text style={{ color: CINEMAX.white, fontSize: 18, fontWeight: "900", marginTop: 14, textAlign: "center" }}>Find a short drama</Text>
+                  <Text style={{ color: CINEMAX.muted, fontSize: 13, lineHeight: 19, marginTop: 8, textAlign: "center" }}>Search by title — try “mafia”, “bride” or “dragon”. Only short dramas are searched here.</Text>
+                </>
+              ) : trimmedQuery.length < 2 ? (
+                <>
+                  <Icon name="search" size={42} color={CINEMAX.red} />
+                  <Text style={{ color: CINEMAX.white, fontSize: 18, fontWeight: "900", marginTop: 14, textAlign: "center" }}>Keep typing…</Text>
+                  <Text style={{ color: CINEMAX.muted, fontSize: 13, lineHeight: 19, marginTop: 8, textAlign: "center" }}>Type at least two letters of the drama title.</Text>
+                </>
+              ) : remoteStatus === "searching" ? (
+                <>
+                  <ActivityIndicator color={CINEMAX.red} size="large" />
+                  <Text style={{ color: CINEMAX.white, fontSize: 16, fontWeight: "900", marginTop: 14, textAlign: "center" }}>Searching short dramas…</Text>
+                </>
+              ) : (
+                <>
+                  <Icon name="search-off" size={42} color={CINEMAX.red} />
+                  <Text style={{ color: CINEMAX.white, fontSize: 18, fontWeight: "900", marginTop: 14, textAlign: "center" }}>No dramas found for “{trimmedQuery}”</Text>
+                  <Text style={{ color: CINEMAX.muted, fontSize: 13, lineHeight: 19, marginTop: 8, textAlign: "center" }}>Try a shorter title or a different word.</Text>
+                </>
+              )}
+            </View>
+          )}
+          renderItem={({ item }) => (
+            <DramaSearchCard
+              item={item}
+              width={searchCardWidth}
+              liked={likedSeriesIds.has(item.id)}
+              saved={savedIds.includes(item.id)}
+              onPress={() => openSearchResult(item)}
+            />
+          )}
+        />
+      </View>
+    </Modal>
+  );
+
   const header = (
     <View style={{ position: "absolute", top: insets.top + 8, left: 14, right: 14, zIndex: 5, flexDirection: "row", alignItems: "center" }}>
       <Wordmark compact />
@@ -521,7 +773,7 @@ export default function DramaScreen() {
           </Pressable>
         ))}
       </View>
-      <Pressable onPress={() => router.push("/search" as Href)} hitSlop={10} style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: "rgba(10,10,10,0.45)", alignItems: "center", justifyContent: "center" }}>
+      <Pressable onPress={openSearch} hitSlop={10} accessibilityLabel="Search short dramas" style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: "rgba(10,10,10,0.45)", alignItems: "center", justifyContent: "center" }}>
         <Icon name="search" size={22} color="#FFFFFF" />
       </Pressable>
     </View>
@@ -532,6 +784,7 @@ export default function DramaScreen() {
     return (
       <View style={{ flex: 1, backgroundColor: CINEMAX.bg }}>
         {header}
+        {searchOverlay}
         <View style={{ flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 36 }}>
           {homeQuery.isLoading || (catalogue.length > 0 && !allVisibleLoaded && !followingEmpty) ? (
             <>
@@ -589,7 +842,7 @@ export default function DramaScreen() {
               height={pageHeight}
               active={index === currentIndex}
               near={Math.abs(index - currentIndex) <= 1}
-              focused={focused}
+              focused={focused && !searchOpen}
               liked={likedKeys.includes(dramaEpisodeKey(item.series.id, item.season, item.episode))}
               saved={savedIds.includes(item.series.id)}
               onEnded={advance}
@@ -607,6 +860,7 @@ export default function DramaScreen() {
         />
       ) : null}
       {header}
+      {searchOverlay}
       {pendingAction ? (
         <View pointerEvents="none" style={{ position: "absolute", top: insets.top + 58, alignSelf: "center", flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 18, backgroundColor: "rgba(10,10,10,0.72)" }}>
           <ActivityIndicator color={CINEMAX.red} size="small" />

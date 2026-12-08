@@ -19,6 +19,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import type { DramaDetail, DramaSeries } from "./drama-queue";
+import { dramaMatchesQuery } from "./drama-search";
 import { fetchMovieDetail } from "./moviebox-client";
 
 const MOBILE_BASE = "https://api3.aoneroom.com";
@@ -398,6 +399,7 @@ async function mobileCall(
   path: string,
   params: Record<string, string | number | undefined> = {},
   body: Record<string, unknown> | null = null,
+  signal?: AbortSignal,
 ): Promise<Record<string, unknown>> {
   const url = new URL(path, MOBILE_BASE);
   url.searchParams.set("host", "moviebox.ph");
@@ -424,6 +426,11 @@ async function mobileCall(
   };
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const onExternalAbort = () => controller.abort();
+  if (signal) {
+    if (signal.aborted) controller.abort();
+    else signal.addEventListener("abort", onExternalAbort, { once: true });
+  }
   try {
     const response = await fetch(url.toString(), {
       method,
@@ -446,6 +453,7 @@ async function mobileCall(
     return record(payload?.data) ?? {};
   } finally {
     clearTimeout(timer);
+    signal?.removeEventListener("abort", onExternalAbort);
   }
 }
 
@@ -475,29 +483,29 @@ const NEW_RELEASE_PER_PAGE = 10;
 const TRENDING_PER_PAGE = 8;
 let trendingShape: "post-string-page" | "get" | "post-number-page" | "post-small" | null = null;
 
-async function fetchTrendingPage(page: number): Promise<Record<string, unknown>> {
+async function fetchTrendingPage(page: number, signal?: AbortSignal): Promise<Record<string, unknown>> {
   const attempts: { shape: NonNullable<typeof trendingShape>; run: () => Promise<Record<string, unknown>> }[] = [
     {
       shape: "post-string-page",
       run: () => mobileCall("POST", "/wefeed-mobile-bff/shorts/most-trending", {}, {
         page: String(page), perPage: TRENDING_PER_PAGE, sessionId: "", deepLink: "", latest_events: [],
-      }),
+      }, signal),
     },
     {
       shape: "get",
-      run: () => mobileCall("GET", "/wefeed-mobile-bff/shorts/most-trending", { page, perPage: TRENDING_PER_PAGE }),
+      run: () => mobileCall("GET", "/wefeed-mobile-bff/shorts/most-trending", { page, perPage: TRENDING_PER_PAGE }, null, signal),
     },
     {
       shape: "post-number-page",
       run: () => mobileCall("POST", "/wefeed-mobile-bff/shorts/most-trending", {}, {
         page, perPage: TRENDING_PER_PAGE, sessionId: "", deepLink: "", latest_events: [],
-      }),
+      }, signal),
     },
     {
       shape: "post-small",
       run: () => mobileCall("POST", "/wefeed-mobile-bff/shorts/most-trending", {}, {
         page: String(page), perPage: 5, sessionId: "", deepLink: "", latest_events: [],
-      }),
+      }, signal),
     },
   ];
   const ordered = trendingShape ? attempts.filter((attempt) => attempt.shape === trendingShape) : attempts;
@@ -517,16 +525,16 @@ async function fetchTrendingPage(page: number): Promise<Record<string, unknown>>
   throw lastError instanceof Error ? lastError : new Error("Most trending unavailable.");
 }
 
-async function fetchCataloguePage(source: PhoneCatalogueSource, page: number): Promise<{ items: DramaSeries[]; pager: CataloguePager }> {
+async function fetchCataloguePage(source: PhoneCatalogueSource, page: number, signal?: AbortSignal): Promise<{ items: DramaSeries[]; pager: CataloguePager }> {
   let data: Record<string, unknown>;
   if (source.kind === "new") {
-    data = await mobileCall("GET", "/wefeed-mobile-bff/shorts/new-release", { page, perPage: NEW_RELEASE_PER_PAGE });
+    data = await mobileCall("GET", "/wefeed-mobile-bff/shorts/new-release", { page, perPage: NEW_RELEASE_PER_PAGE }, null, signal);
   } else if (source.kind === "trending") {
-    data = await fetchTrendingPage(page);
+    data = await fetchTrendingPage(page, signal);
   } else {
     data = await mobileCall("POST", "/wefeed-mobile-bff/subject-api/list", {}, {
       page, perPage: 20, channelId: source.channelId,
-    });
+    }, signal);
   }
   const items = collectShortSeries(data);
   return { items, pager: parsePager(data, page, items.length) };
@@ -537,9 +545,9 @@ async function fetchCataloguePage(source: PhoneCatalogueSource, page: number): P
  * is plainly a shorts/drama channel — the general subject channels return
  * movies, which must not enter the Drama feed.
  */
-async function fetchShortsChannels(): Promise<PhoneCatalogueSource[]> {
+async function fetchShortsChannels(signal?: AbortSignal): Promise<PhoneCatalogueSource[]> {
   try {
-    const data = await mobileCall("GET", "/wefeed-mobile-bff/subject-api/filter-items", { tabId: 0 });
+    const data = await mobileCall("GET", "/wefeed-mobile-bff/subject-api/filter-items", { tabId: 0 }, null, signal);
     const channels: PhoneCatalogueSource[] = [];
     const seen = new Set<string>();
     const visit = (value: unknown) => {
@@ -564,8 +572,8 @@ async function fetchShortsChannels(): Promise<PhoneCatalogueSource[]> {
   }
 }
 
-export async function initialPhoneCatalogueState(): Promise<PhoneSourceState[]> {
-  const channels = await fetchShortsChannels();
+export async function initialPhoneCatalogueState(signal?: AbortSignal): Promise<PhoneSourceState[]> {
+  const channels = await fetchShortsChannels(signal);
   return [
     { source: { kind: "new" }, nextPage: 1, exhausted: false },
     { source: { kind: "trending" }, nextPage: 1, exhausted: false },
@@ -630,6 +638,91 @@ export async function fetchPhoneDramaBatch(options: {
     rawCount,
     pagesFetched,
     hasMore: state.some((entry) => !entry.exhausted),
+  };
+}
+
+export type PhoneDramaSearchResult = {
+  matches: DramaSeries[];
+  /** Every English series seen while scanning (for the on-device cache). */
+  discovered: DramaSeries[];
+  pagesFetched: number;
+  aborted: boolean;
+};
+
+/**
+ * Phone-direct drama search for depth. The provider exposes no shorts
+ * search endpoint (KeithFlix endpoint map, 2026-12-05) and its normal
+ * subject search does not index short dramas, so this pages the same
+ * catalogue sources the feed uses — new releases, most trending, and any
+ * shorts category channel — title-matching as pages land. Matches are
+ * reported progressively via `onMatches`; the scan stops at the match
+ * target, the page budget, exhausted/repeating sources, or abort.
+ * Throws only when every source fails before yielding anything, so the UI
+ * can show an honest error beside whatever local results it already has.
+ */
+export async function searchPhoneDramas(
+  query: string,
+  options: {
+    signal?: AbortSignal;
+    maxPagesPerSource?: number;
+    targetMatches?: number;
+    onMatches?: (matches: DramaSeries[]) => void;
+  } = {},
+): Promise<PhoneDramaSearchResult> {
+  const maxPages = options.maxPagesPerSource ?? 36;
+  const target = options.targetMatches ?? 30;
+  const state = await initialPhoneCatalogueState(options.signal);
+  const seen = new Set<string>();
+  const matchById = new Map<string, DramaSeries>();
+  const discoveredById = new Map<string, DramaSeries>();
+  let pagesFetched = 0;
+  let failures = 0;
+  let firstError: unknown = null;
+
+  const report = () => options.onMatches?.([...matchById.values()]);
+
+  while (matchById.size < target) {
+    if (options.signal?.aborted) break;
+    const active = state.filter((entry) => !entry.exhausted && entry.nextPage <= maxPages);
+    if (!active.length) break;
+    const results = await Promise.allSettled(
+      active.map((entry) => fetchCataloguePage(entry.source, entry.nextPage, options.signal)),
+    );
+    let progressed = false;
+    results.forEach((result, index) => {
+      const entry = active[index];
+      pagesFetched += 1;
+      entry.nextPage += 1;
+      if (result.status === "rejected") {
+        entry.exhausted = true;
+        failures += 1;
+        firstError ??= result.reason;
+        return;
+      }
+      const fresh = result.value.items.filter((item) => !seen.has(item.id));
+      fresh.forEach((item) => seen.add(item.id));
+      if (!fresh.length || !result.value.pager.hasMore) entry.exhausted = true;
+      if (fresh.length) progressed = true;
+      for (const item of fresh) {
+        if (!isEnglishDrama(item)) continue;
+        if (!discoveredById.has(item.id)) discoveredById.set(item.id, item);
+        if (dramaMatchesQuery(item, query) && !matchById.has(item.id)) matchById.set(item.id, item);
+      }
+    });
+    if (matchById.size) report();
+    if (options.signal?.aborted) break;
+    if (!progressed && state.every((entry) => entry.exhausted)) break;
+  }
+
+  const aborted = Boolean(options.signal?.aborted);
+  if (!aborted && failures > 0 && !discoveredById.size && pagesFetched === failures) {
+    throw firstError instanceof Error ? firstError : new Error("Drama search unavailable.");
+  }
+  return {
+    matches: [...matchById.values()],
+    discovered: [...discoveredById.values()],
+    pagesFetched,
+    aborted,
   };
 }
 

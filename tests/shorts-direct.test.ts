@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   base64Decode, base64Encode, buildPhoneDetail, collectShortSeries, fetchPhoneDramaBatch,
-  hmacMd5Base64, isEnglishDrama, md5Hex, parseMiniEpisodes, parsePager, parseShortSeries,
+  hmacMd5Base64, isEnglishDrama, md5Hex, parseMiniEpisodes, parsePager, parseShortSeries, searchPhoneDramas,
   utf8Bytes, type PhoneSourceState,
 } from "../lib/shorts-direct";
 
@@ -174,5 +174,72 @@ describe("phone detail construction", () => {
     const detail = buildPhoneDetail(series, null, []);
     expect(detail.seasons).toEqual([{ season: 1, maxEpisode: 55 }]);
     expect(detail.directEpisodeUrls).toEqual({});
+  });
+});
+
+
+describe("phone-direct drama search (catalogue paging fallback)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  function payload(items: { subjectId: string; title: string }[], hasMore: boolean, page = 1) {
+    return {
+      code: 0, message: "ok",
+      data: { pager: { hasMore, totalCount: 100, page }, items },
+    };
+  }
+
+  it("pages catalogue sources, title-matches, English-filters and reports progressively", async () => {
+    const fetchMock = vi.fn(async (url: string) => {
+      const parsed = new URL(url);
+      const page = Number(parsed.searchParams.get("page") ?? 1);
+      let body: unknown;
+      if (parsed.pathname.endsWith("filter-items")) {
+        body = { code: 0, message: "ok", data: { typeList: [] } };
+      } else if (parsed.pathname.endsWith("new-release")) {
+        body = page === 1
+          ? payload([
+              { subjectId: "n1", title: "The Secret Bride" },
+              { subjectId: "n2", title: "Sudah Terlambat, Dr. Hall" },
+              { subjectId: "n3", title: "Mafia King Returns" },
+            ], true, 1)
+          : payload([{ subjectId: "n4", title: "The Mafia Wife" }], false, 2);
+      } else {
+        body = payload([{ subjectId: "t1", title: "Dragon King Returns" }], false, 1);
+      }
+      return { ok: true, status: 200, text: async () => JSON.stringify(body) };
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const progress: string[][] = [];
+    const result = await searchPhoneDramas("mafia", {
+      onMatches: (matches) => progress.push(matches.map((item) => item.id)),
+    });
+    expect(result.matches.map((item) => item.id).sort()).toEqual(["n3", "n4"]);
+    expect(result.discovered.map((item) => item.id)).not.toContain("n2");
+    expect(result.pagesFetched).toBe(3);
+    expect(result.aborted).toBe(false);
+    expect(progress.length).toBeGreaterThan(1);
+  });
+
+  it("honours abort before scanning", async () => {
+    const fetchMock = vi.fn(async () => ({
+      ok: true, status: 200,
+      text: async () => JSON.stringify({ code: 0, message: "ok", data: { typeList: [] } }),
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+    const controller = new AbortController();
+    controller.abort();
+    const result = await searchPhoneDramas("mafia", { signal: controller.signal });
+    expect(result.aborted).toBe(true);
+    expect(result.matches).toEqual([]);
+    expect(result.pagesFetched).toBe(0);
+  });
+
+  it("throws when every source fails before yielding anything", async () => {
+    const fetchMock = vi.fn(async () => ({
+      ok: false, status: 403,
+      text: async () => JSON.stringify({ code: 403, message: "Service not available in current region" }),
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(searchPhoneDramas("mafia")).rejects.toThrow(/current region/);
   });
 });
