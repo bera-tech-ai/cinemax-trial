@@ -4,19 +4,47 @@ import { useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, Share, Text, View } from "react-native";
 
 import { AppHeader, CINEMAX, Icon, PosterRail, ScreenShell, SectionHeader } from "@/components/cinemax";
-import { dramaShareUrl, extractDramaCatalogue } from "@/lib/drama-queue";
+import { useQuery } from "@tanstack/react-query";
+
+import { dramaShareUrl, extractDramaCatalogue, mergeDramaCatalogues, type DramaSeries } from "@/lib/drama-queue";
 import { listSavedDramaSeries, toggleSavedDramaSeries } from "@/lib/drama-store";
 import { titleToPoster } from "@/lib/moviebox";
-import { useMovieDetail, useMovieHome } from "@/lib/moviebox-client";
+import { useMovieHome } from "@/lib/moviebox-client";
+import { fetchDramaDetail, loadCachedPhoneCatalogue } from "@/lib/shorts-direct";
 
 export default function DramaSeriesScreen() {
   const router = useRouter();
-  const params = useLocalSearchParams<{ id?: string; season?: string; episode?: string }>();
+  const params = useLocalSearchParams<{ id?: string; season?: string; episode?: string; title?: string; cover?: string; source?: string; episodesTotal?: string }>();
   const seriesId = String(params.id ?? "");
   const currentSeason = Number(params.season ?? 1) || 1;
   const currentEpisode = Number(params.episode ?? 1) || 1;
-  const detailQuery = useMovieDetail({ subjectId: seriesId }, { enabled: Boolean(seriesId), staleTime: 5 * 60 * 1000 });
   const homeQuery = useMovieHome({ staleTime: 5 * 60 * 1000 });
+  const [cachedCatalogue, setCachedCatalogue] = useState<DramaSeries[]>([]);
+  useEffect(() => { void loadCachedPhoneCatalogue().then(setCachedCatalogue).catch(() => undefined); }, []);
+  // Phone-discovered series resolve phone-direct (get-info/mini-list) with
+  // the existing Cinemax detail path as fallback; server-row series keep
+  // the proven path. See lib/shorts-direct fetchDramaDetail.
+  const seriesHint: DramaSeries = {
+    id: seriesId,
+    title: String(params.title ?? ""),
+    cover: String(params.cover ?? ""),
+    backdrop: "",
+    year: "",
+    rating: "",
+    description: "",
+    genre: "Short Drama",
+    isSeries: true,
+    hasResource: true,
+    episodesTotal: Number(params.episodesTotal ?? 0) || undefined,
+    source: params.source === "server" ? "server" : params.source === "cache" ? "cache" : "phone",
+  };
+  const detailQuery = useQuery({
+    queryKey: ["cinemax", "drama-detail", seriesId, seriesHint.source],
+    queryFn: () => fetchDramaDetail(seriesHint),
+    enabled: Boolean(seriesId),
+    staleTime: 5 * 60 * 1000,
+    retry: 1,
+  });
   const detail = detailQuery.data;
   const [seasonChoice, setSeasonChoice] = useState<{ seriesId: string; season: number } | null>(null);
   const season = seasonChoice?.seriesId === seriesId ? seasonChoice.season : currentSeason;
@@ -27,7 +55,7 @@ export default function DramaSeriesScreen() {
   const seasons = useMemo(() => [...(detail?.seasons ?? [])].sort((a, b) => a.season - b.season), [detail?.seasons]);
   const activeSeason = seasons.find((item) => item.season === season) ?? seasons[0];
   const totalEpisodes = seasons.reduce((sum, item) => sum + item.maxEpisode, 0);
-  const moreDramas = extractDramaCatalogue(homeQuery.data).filter((item) => item.id !== seriesId);
+  const moreDramas = mergeDramaCatalogues(extractDramaCatalogue(homeQuery.data), cachedCatalogue).filter((item) => item.id !== seriesId);
 
   const watch = (episode: number, watchSeason = activeSeason?.season ?? 1) => {
     router.replace({ pathname: "/(tabs)/drama", params: { seriesId, season: String(watchSeason), episode: String(episode), nonce: String(Date.now()) } });
@@ -49,6 +77,7 @@ export default function DramaSeriesScreen() {
       ) : detailQuery.isError || !detail ? (
         <View style={{ flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 32 }}>
           <Text style={{ color: CINEMAX.white, fontSize: 19, fontWeight: "900", textAlign: "center" }}>This drama could not be loaded.</Text>
+          <Text style={{ color: CINEMAX.muted, fontSize: 13, lineHeight: 19, marginTop: 8, textAlign: "center" }}>Its episodes are not available right now. Other dramas in the feed are unaffected.</Text>
           <Pressable onPress={() => void detailQuery.refetch()} style={{ marginTop: 16, paddingHorizontal: 22, paddingVertical: 12, borderRadius: 24, backgroundColor: CINEMAX.red }}>
             <Text style={{ color: "#FFFFFF", fontWeight: "900" }}>Try again</Text>
           </Pressable>
@@ -56,7 +85,7 @@ export default function DramaSeriesScreen() {
       ) : (
         <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 34 }}>
           <View style={{ height: 430, backgroundColor: CINEMAX.surface }}>
-            <ExpoImage source={{ uri: detail.backdrop || detail.cover }} style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }} contentFit="cover" cachePolicy="memory-disk" />
+            <ExpoImage source={{ uri: detail.cover || detail.backdrop || seriesHint.cover }} style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }} contentFit="cover" cachePolicy="memory-disk" />
             <View style={{ position: "absolute", left: 0, right: 0, bottom: 0, padding: 18, backgroundColor: "rgba(5,5,5,0.72)" }}>
               <Text style={{ color: "#FFFFFF", fontSize: 29, fontWeight: "900" }}>{detail.title}</Text>
               <Text style={{ color: "#E8E8E8", fontSize: 13, marginTop: 7 }}>
@@ -114,7 +143,15 @@ export default function DramaSeriesScreen() {
               <SectionHeader title="More Short Dramas" action="" />
               <PosterRail
                 items={moreDramas.map(titleToPoster)}
-                onPress={(item) => item.id && router.push({ pathname: "/drama-series/[id]", params: { id: item.id, season: "1", episode: "1" } })}
+                onPress={(item) => {
+                  if (!item.id) return;
+                  const target = moreDramas.find((drama) => drama.id === item.id);
+                  router.push({ pathname: "/drama-series/[id]", params: {
+                    id: item.id, season: "1", episode: "1",
+                    title: target?.title ?? "", cover: target?.cover ?? "", source: target?.source ?? "",
+                    episodesTotal: target?.episodesTotal ? String(target.episodesTotal) : "",
+                  } });
+                }}
               />
             </View>
           ) : null}

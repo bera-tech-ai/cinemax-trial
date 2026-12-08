@@ -22,8 +22,6 @@ export default function MoreScreen() {
         <ListRow title="News" subtitle="Latest stories and updates" icon="public" onPress={() => router.push("/news" as Href)} />
         <ListRow title="Novels" subtitle="Read your favorite novels" icon="auto-stories" onPress={() => router.push("/novels" as Href)} />
         <ListRow title="Football & Sports" subtitle="Live matches and leagues" icon="sports-soccer" onPress={() => router.push("/sports" as Href)} />
-        <Text style={{ color: CINEMAX.muted, fontSize: 11, fontWeight: "800", letterSpacing: 1.2, marginHorizontal: 16, marginTop: 18, marginBottom: 10 }}>TEST</Text>
-        <ListRow title="Shorts probe (test)" subtitle="Check phone-direct drama catalogue" icon="smart-display" onPress={() => router.push("/shorts-probe" as Href)} />
       </ScrollView>
     </ScreenShell>
   );

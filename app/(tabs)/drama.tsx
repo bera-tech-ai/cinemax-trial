@@ -15,10 +15,17 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { CINEMAX, Icon, Wordmark } from "@/components/cinemax";
-import { buildDramaQueue, dramaShareUrl, extractDramaCatalogue, findDramaIndex, nextDramaIndex, type DramaQueueItem } from "@/lib/drama-queue";
+import { buildDramaQueue, dramaShareUrl, extractDramaCatalogue, findDramaIndex, mergeDramaCatalogues, nextDramaIndex, type DramaDetail, type DramaQueueItem, type DramaSeries } from "@/lib/drama-queue";
 import { dramaEpisodeKey, listDramaLikes, listSavedDramaSeries, toggleDramaLike, toggleSavedDramaSeries } from "@/lib/drama-store";
-import { fetchMovieDetail, useMovieHome, useMoviePlayback } from "@/lib/moviebox-client";
-import type { MovieDetail, MovieTitle } from "@shared/moviebox";
+import { useMovieHome, useMoviePlayback } from "@/lib/moviebox-client";
+import {
+  fetchDramaDetail,
+  fetchPhoneDramaBatch,
+  initialPhoneCatalogueState,
+  loadCachedPhoneCatalogue,
+  saveCachedPhoneCatalogue,
+  type PhoneSourceState,
+} from "@/lib/shorts-direct";
 
 const PLAYER_REFERER = "https://123movienow.cc/";
 const PLAYER_USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36";
@@ -60,7 +67,7 @@ function EpisodePage({ item, height, active, near, focused, liked, saved, onEnde
 }) {
   const playback = useMoviePlayback(
     { subjectId: item.series.id, detailPath: item.detail.detailPath, season: item.season, episode: item.episode },
-    { enabled: near, retry: 1, staleTime: 5 * 60 * 1000 },
+    { enabled: near && !item.directVideoUrl, retry: 1, staleTime: 5 * 60 * 1000 },
   );
   const stream = useMemo(() => {
     const streams = playback.data?.streams ?? [];
@@ -70,7 +77,7 @@ function EpisodePage({ item, height, active, near, focused, liked, saved, onEnde
       return da - db;
     })[0];
   }, [playback.data?.streams]);
-  const rawUrl = stream?.url ?? "";
+  const rawUrl = item.directVideoUrl || stream?.url || "";
   const streamUrl = rawUrl.split("|")[0].trim();
   const source = streamUrl
     ? {
@@ -117,9 +124,10 @@ function EpisodePage({ item, height, active, near, focused, liked, saved, onEnde
     return () => { endSub.remove(); timeSub.remove(); statusSub.remove(); };
   }, [player, active, focused, pausedByUser]);
 
-  const poster = item.detail.backdrop || item.detail.cover || item.series.backdrop || item.series.cover;
+  const episodeCover = (item.detail.episodes[String(item.season)] ?? []).find((entry) => entry.number === item.episode)?.image;
+  const poster = episodeCover || item.detail.cover || item.series.cover || item.detail.backdrop || item.series.backdrop;
   const showLoading = near && !streamUrl && (playback.isLoading || playback.isFetching);
-  const showError = near && !showLoading && (playback.isError || playerError || (playback.data && !streamUrl));
+  const showError = near && !showLoading && (playerError || (!item.directVideoUrl && (playback.isError || (playback.data && !streamUrl))));
 
   return (
     <View style={{ height, backgroundColor: "#000000", overflow: "hidden" }}>
@@ -148,7 +156,7 @@ function EpisodePage({ item, height, active, near, focused, liked, saved, onEnde
       {showError && active ? (
         <View style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, alignItems: "center", justifyContent: "center", paddingHorizontal: 36 }}>
           <Text style={{ color: "#FFFFFF", fontSize: 17, fontWeight: "900", textAlign: "center" }}>This episode could not load.</Text>
-          <Pressable onPress={() => { setPlayerError(false); void playback.refetch(); }} style={{ marginTop: 14, paddingHorizontal: 20, paddingVertical: 11, borderRadius: 22, backgroundColor: CINEMAX.red }}>
+          <Pressable onPress={() => { setPlayerError(false); endedRef.current = false; if (item.directVideoUrl) { try { player.replay(); } catch { /* player will retry on status change */ } } else void playback.refetch(); }} style={{ marginTop: 14, paddingHorizontal: 20, paddingVertical: 11, borderRadius: 22, backgroundColor: CINEMAX.red }}>
             <Text style={{ color: "#FFFFFF", fontWeight: "900" }}>Try again</Text>
           </Pressable>
         </View>
@@ -185,8 +193,11 @@ export default function DramaScreen() {
   const params = useLocalSearchParams<{ seriesId?: string; season?: string; episode?: string; nonce?: string }>();
   const homeQuery = useMovieHome({ staleTime: 5 * 60 * 1000 });
   const [mode, setMode] = useState<Mode>("for-you");
-  const [extraSeries, setExtraSeries] = useState<MovieTitle | null>(null);
-  const [details, setDetails] = useState<Record<string, MovieDetail>>({});
+  const [extraSeries, setExtraSeries] = useState<DramaSeries | null>(null);
+  const [phoneItems, setPhoneItems] = useState<DramaSeries[]>([]);
+  const [phoneLoading, setPhoneLoading] = useState(false);
+  const [phoneHasMore, setPhoneHasMore] = useState(false);
+  const [details, setDetails] = useState<Record<string, DramaDetail>>({});
   const [likedKeys, setLikedKeys] = useState<string[]>([]);
   const [savedIds, setSavedIds] = useState<string[]>([]);
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -195,12 +206,18 @@ export default function DramaScreen() {
   const [pendingAction, setPendingAction] = useState<"advance" | "skip" | null>(null);
   const [failedIds, setFailedIds] = useState<string[]>([]);
   const listRef = useRef<FlatList<DramaQueueItem>>(null);
-  const detailsRef = useRef<Record<string, MovieDetail>>({});
+  const detailsRef = useRef<Record<string, DramaDetail>>({});
   const loadingRef = useRef<Set<string>>(new Set());
   const failedRef = useRef<Set<string>>(new Set());
   const appliedTargetRef = useRef("");
   const currentIndexRef = useRef(0);
   useEffect(() => { currentIndexRef.current = currentIndex; }, [currentIndex]);
+  const currentKeyRef = useRef("");
+  const phoneStateRef = useRef<PhoneSourceState[] | null>(null);
+  const phoneStartedRef = useRef(false);
+  const phoneLoadingRef = useRef(false);
+  const phoneItemsRef = useRef<DramaSeries[]>([]);
+  useEffect(() => { phoneItemsRef.current = phoneItems; }, [phoneItems]);
 
   useFocusEffect(useCallback(() => {
     setFocused(true);
@@ -212,11 +229,12 @@ export default function DramaScreen() {
     void listSavedDramaSeries().then(setSavedIds).catch(() => undefined);
   }, []);
 
+  const serverCatalogue = useMemo(() => extractDramaCatalogue(homeQuery.data), [homeQuery.data]);
   const catalogue = useMemo(() => {
-    const base = extractDramaCatalogue(homeQuery.data);
-    if (extraSeries && !base.some((item) => item.id === extraSeries.id)) return [extraSeries, ...base];
-    return base;
-  }, [homeQuery.data, extraSeries]);
+    const merged = mergeDramaCatalogues(serverCatalogue, phoneItems);
+    if (extraSeries && !merged.some((item) => item.id === extraSeries.id)) return [extraSeries, ...merged];
+    return merged;
+  }, [serverCatalogue, phoneItems, extraSeries]);
 
   const visibleCatalogue = useMemo(
     () => (mode === "following" ? catalogue.filter((item) => savedIds.includes(item.id)) : catalogue),
@@ -227,12 +245,13 @@ export default function DramaScreen() {
   const queueRef = useRef<DramaQueueItem[]>([]);
   useEffect(() => { queueRef.current = queue; }, [queue]);
 
-  const loadDetail = useCallback(async (seriesId: string): Promise<MovieDetail | null> => {
+  const loadDetail = useCallback(async (series: DramaSeries): Promise<DramaDetail | null> => {
+    const seriesId = series.id;
     if (detailsRef.current[seriesId]) return detailsRef.current[seriesId];
     if (loadingRef.current.has(seriesId) || failedRef.current.has(seriesId)) return null;
     loadingRef.current.add(seriesId);
     try {
-      const detail = await fetchMovieDetail(seriesId);
+      const detail = await fetchDramaDetail(series);
       detailsRef.current = { ...detailsRef.current, [seriesId]: detail };
       setDetails(detailsRef.current);
       return detail;
@@ -245,21 +264,57 @@ export default function DramaScreen() {
     }
   }, []);
 
-  // Load series details in catalogue order so the queue grows deterministically:
-  // the first drama becomes playable immediately, the rest append behind it.
+  // Phone-direct catalogue: cached discoveries first (instant depth), then a
+  // live batch from the phone. Any failure leaves the server row in place —
+  // the tab is never empty because the phone path failed.
+  const loadPhoneBatch = useCallback(async (initial: boolean) => {
+    if (phoneLoadingRef.current) return;
+    phoneLoadingRef.current = true;
+    setPhoneLoading(true);
+    try {
+      if (!phoneStateRef.current) phoneStateRef.current = await initialPhoneCatalogueState();
+      const seenIds = new Set<string>([
+        ...extractDramaCatalogue(homeQuery.data).map((item) => item.id),
+        ...phoneItemsRef.current.map((item) => item.id),
+      ]);
+      const mergePhoneItems = (live: DramaSeries[]) => {
+        setPhoneItems((current) => {
+          const ids = new Set(live.map((item) => item.id));
+          return [...live, ...current.filter((item) => !ids.has(item.id))];
+        });
+      };
+      const batch = await fetchPhoneDramaBatch({
+        state: phoneStateRef.current,
+        seenIds,
+        targetEnglish: initial ? 48 : 36,
+        maxPagesPerSource: initial ? 12 : 10,
+        onItems: mergePhoneItems,
+      });
+      phoneStateRef.current = batch.state;
+      setPhoneHasMore(batch.hasMore);
+      mergePhoneItems(batch.items);
+      void saveCachedPhoneCatalogue([...batch.items, ...phoneItemsRef.current]);
+    } catch {
+      setPhoneHasMore(false);
+    } finally {
+      phoneLoadingRef.current = false;
+      setPhoneLoading(false);
+    }
+  }, [homeQuery.data]);
+
   useEffect(() => {
-    let cancelled = false;
+    if (phoneStartedRef.current) return;
+    phoneStartedRef.current = true;
     void (async () => {
-      for (const item of visibleCatalogue) {
-        if (cancelled) return;
-        if (!detailsRef.current[item.id] && !failedRef.current.has(item.id)) await loadDetail(item.id);
-      }
+      const cached = await loadCachedPhoneCatalogue();
+      if (cached.length) setPhoneItems((current) => (current.length ? current : cached));
+      await loadPhoneBatch(true);
     })();
-    return () => { cancelled = true; };
-  }, [visibleCatalogue, loadDetail]);
+  }, [loadPhoneBatch]);
 
   const scrollTo = useCallback((index: number, animated = true) => {
     if (index < 0) return;
+    currentKeyRef.current = queueRef.current[index]?.key ?? currentKeyRef.current;
     setCurrentIndex(index);
     requestAnimationFrame(() => {
       try { listRef.current?.scrollToIndex({ index, animated }); } catch { /* list not laid out yet */ }
@@ -276,8 +331,11 @@ export default function DramaScreen() {
     if (appliedTargetRef.current === targetKey) return;
     if (mode !== "for-you") setMode("for-you");
     if (!catalogue.some((item) => item.id === seriesId) && extraSeries?.id !== seriesId) {
-      void loadDetail(seriesId).then((detail) => {
-        if (detail) setExtraSeries(detail);
+      void loadDetail({
+        id: seriesId, title: "", cover: "", backdrop: "", year: "", rating: "", description: "",
+        genre: "Short Drama", isSeries: true, hasResource: true, source: "phone",
+      }).then((detail) => {
+        if (detail) setExtraSeries({ ...detail, source: "phone" });
       });
       return;
     }
@@ -286,11 +344,71 @@ export default function DramaScreen() {
       appliedTargetRef.current = targetKey;
       scrollTo(index, false);
     } else if (!details[seriesId]) {
-      void loadDetail(seriesId);
+      const target = catalogue.find((item) => item.id === seriesId);
+      if (target) void loadDetail(target);
     }
   }, [params.seriesId, params.season, params.episode, params.nonce, catalogue, extraSeries, queue, pageHeight, details, loadDetail, mode, scrollTo]);
 
-  const allVisibleLoaded = visibleCatalogue.length > 0 && visibleCatalogue.every((item) => details[item.id] || failedIds.includes(item.id));
+  const allVisibleLoaded = visibleCatalogue.length > 0 &&
+    visibleCatalogue.every((item) => details[item.id] || failedIds.includes(item.id)) &&
+    (mode === "following" || (!phoneHasMore && !phoneLoading));
+
+  // Load details in a window around the current series (the catalogue can
+  // hold 100+ series now; loading every detail up front would stall the
+  // feed). Failed series are skipped by the queue, and the window anchor
+  // moves past them so the feed always progresses.
+  const currentSeriesId = queue[currentIndex]?.series.id;
+  useEffect(() => {
+    if (!visibleCatalogue.length) return;
+    let anchorIndex = currentSeriesId ? visibleCatalogue.findIndex((item) => item.id === currentSeriesId) : -1;
+    if (anchorIndex < 0) {
+      anchorIndex = visibleCatalogue.findIndex((item) => !detailsRef.current[item.id] && !failedRef.current.has(item.id));
+    }
+    if (anchorIndex < 0) return;
+    const unresolved = (item: DramaSeries) => !detailsRef.current[item.id] && !failedRef.current.has(item.id);
+    const windowItems = visibleCatalogue.slice(Math.max(0, anchorIndex - 1), anchorIndex + 6).filter(unresolved);
+    // A pending advance/skip whose next series all failed must keep reaching
+    // further into the catalogue instead of waiting forever.
+    if (pendingAction) {
+      for (const item of visibleCatalogue.slice(anchorIndex + 6).filter(unresolved).slice(0, 6)) {
+        if (!windowItems.some((entry) => entry.id === item.id)) windowItems.push(item);
+      }
+    }
+    if (!windowItems.length) return;
+    let cancelled = false;
+    void (async () => {
+      await Promise.all(windowItems.slice(0, 3).map((item) => loadDetail(item)));
+      for (const item of windowItems.slice(3)) {
+        if (cancelled) return;
+        await loadDetail(item);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [visibleCatalogue, currentSeriesId, details, failedIds, pendingAction, loadDetail]);
+
+  // Grow the catalogue as the user approaches its end.
+  const currentCatalogueIndex = currentSeriesId ? visibleCatalogue.findIndex((item) => item.id === currentSeriesId) : -1;
+  useEffect(() => {
+    if (mode !== "for-you" || !phoneHasMore || phoneLoading) return;
+    const nearEnd = currentCatalogueIndex >= 0 && currentCatalogueIndex >= visibleCatalogue.length - 8;
+    const emptyAndResolved = !queue.length && visibleCatalogue.length > 0 &&
+      visibleCatalogue.every((item) => details[item.id] || failedIds.includes(item.id));
+    if (nearEnd || emptyAndResolved) void loadPhoneBatch(false);
+  }, [mode, phoneHasMore, phoneLoading, currentCatalogueIndex, visibleCatalogue, queue.length, details, failedIds, loadPhoneBatch]);
+
+  // Keep the playing episode stable when catalogue growth inserts series
+  // ahead of it: follow the current episode key to its new index.
+  useEffect(() => {
+    const key = currentKeyRef.current;
+    if (!key || !queue.length) return;
+    const index = queue.findIndex((item) => item.key === key);
+    if (index >= 0 && index !== currentIndexRef.current) {
+      setCurrentIndex(index);
+      requestAnimationFrame(() => {
+        try { listRef.current?.scrollToIndex({ index, animated: false }); } catch { /* list not laid out yet */ }
+      });
+    }
+  }, [queue]);
 
   const advance = useCallback(() => {
     const items = queueRef.current;
@@ -333,13 +451,18 @@ export default function DramaScreen() {
 
   const onViewableItemsChanged = useRef(({ viewableItems }: { viewableItems: ViewToken[] }) => {
     const first = viewableItems.find((entry) => entry.isViewable && typeof entry.index === "number");
-    if (first && typeof first.index === "number") setCurrentIndex(first.index);
+    if (first && typeof first.index === "number") {
+      setCurrentIndex(first.index);
+      const item = first.item as DramaQueueItem | undefined;
+      if (item?.key) currentKeyRef.current = item.key;
+    }
   }).current;
 
   const switchMode = (next: Mode) => {
     if (next === mode) return;
     setMode(next);
     setPendingAction(null);
+    currentKeyRef.current = "";
     setCurrentIndex(0);
     requestAnimationFrame(() => { try { listRef.current?.scrollToOffset({ offset: 0, animated: false }); } catch { /* ignore */ } });
   };
@@ -397,7 +520,7 @@ export default function DramaScreen() {
             <>
               <Text style={{ color: CINEMAX.white, fontSize: 19, fontWeight: "900", textAlign: "center" }}>Short dramas are unavailable right now.</Text>
               <Text style={{ color: CINEMAX.muted, fontSize: 13, lineHeight: 19, marginTop: 8, textAlign: "center" }}>Check your connection and try again.</Text>
-              <Pressable onPress={() => void homeQuery.refetch()} style={{ marginTop: 18, paddingHorizontal: 22, paddingVertical: 12, borderRadius: 24, backgroundColor: CINEMAX.red }}>
+              <Pressable onPress={() => { void homeQuery.refetch(); phoneStateRef.current = null; void loadPhoneBatch(true); }} style={{ marginTop: 18, paddingHorizontal: 22, paddingVertical: 12, borderRadius: 24, backgroundColor: CINEMAX.red }}>
                 <Text style={{ color: "#FFFFFF", fontWeight: "900" }}>Try again</Text>
               </Pressable>
             </>
@@ -443,7 +566,11 @@ export default function DramaScreen() {
               onToggleSave={() => void toggleSavedDramaSeries(item.series.id).then(setSavedIds).catch(() => undefined)}
               onShare={() => void shareItem(item)}
               onNextDrama={skipDrama}
-              onOpenSeries={() => router.push({ pathname: "/drama-series/[id]", params: { id: item.series.id, season: String(item.season), episode: String(item.episode) } })}
+              onOpenSeries={() => router.push({ pathname: "/drama-series/[id]", params: {
+                id: item.series.id, season: String(item.season), episode: String(item.episode),
+                title: item.series.title, cover: item.series.cover, source: item.series.source ?? "",
+                episodesTotal: item.series.episodesTotal ? String(item.series.episodesTotal) : "",
+              } })}
             />
           )}
         />

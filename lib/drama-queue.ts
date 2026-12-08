@@ -1,26 +1,41 @@
 import type { MovieDetail, MovieHome, MovieTitle } from "@shared/moviebox";
 
+/** A short-drama series from the server row or the phone-direct catalogue. */
+export type DramaSeries = MovieTitle & {
+  episodesTotal?: number;
+  language?: string;
+  detailPath?: string;
+  source?: "server" | "phone" | "cache";
+};
+
+/** MovieDetail plus direct episode video URLs when the phone-direct
+ *  mini-list provides them (keyed "season|episode"). */
+export type DramaDetail = MovieDetail & {
+  directEpisodeUrls?: Record<string, string>;
+};
+
 export type DramaQueueItem = {
   key: string;
-  series: MovieTitle;
-  detail: MovieDetail;
+  series: DramaSeries;
+  detail: DramaDetail;
   season: number;
   episode: number;
   episodeTitle: string;
+  directVideoUrl: string;
 };
 
 export const DRAMA_SHARE_BASE = "https://berahost-gbyspbc3.manus.space/web/site-ca040c0e3d56e8";
 
-export function extractDramaCatalogue(home?: MovieHome | null): MovieTitle[] {
+export function extractDramaCatalogue(home?: MovieHome | null): DramaSeries[] {
   if (!home) return [];
   const seen = new Set<string>();
-  const items: MovieTitle[] = [];
+  const items: DramaSeries[] = [];
   for (const section of home.sections) {
     if (!/short\s*drama/i.test(section.title)) continue;
     for (const item of section.items) {
       if (!item.id || seen.has(item.id)) continue;
       seen.add(item.id);
-      items.push(item);
+      items.push({ ...item, source: "server" });
     }
   }
   return items;
@@ -32,8 +47,8 @@ export function episodeTitleFor(detail: MovieDetail, season: number, episode: nu
 }
 
 export function buildDramaQueue(
-  catalogue: MovieTitle[],
-  details: Record<string, MovieDetail | undefined>,
+  catalogue: DramaSeries[],
+  details: Record<string, DramaDetail | undefined>,
 ): DramaQueueItem[] {
   const queue: DramaQueueItem[] = [];
   for (const series of catalogue) {
@@ -49,6 +64,7 @@ export function buildDramaQueue(
           season: season.season,
           episode,
           episodeTitle: episodeTitleFor(detail, season.season, episode),
+          directVideoUrl: detail.directEpisodeUrls?.[`${season.season}|${episode}`] ?? "",
         });
       }
     }
@@ -78,4 +94,32 @@ export function dramaShareUrl(seriesId: string, episode: number, season = 1): st
 export function dramaDeepLink(seriesId: string, episode: number, season = 1): string {
   const base = `cinemax://drama/${encodeURIComponent(seriesId)}/${episode}`;
   return season > 1 ? `${base}?season=${season}` : base;
+}
+
+/**
+ * Merge the proven server row with phone-direct discoveries: de-duplicated by
+ * series ID (server copy wins), first two server series lead so the feed
+ * starts instantly on proven-playable titles, then phone discoveries with the
+ * remaining server series interspersed so new dramas are reachable by skip
+ * without wading through the whole server row first.
+ */
+export function mergeDramaCatalogues(server: DramaSeries[], phone: DramaSeries[]): DramaSeries[] {
+  const seen = new Set<string>();
+  const unique = (items: DramaSeries[]) => items.filter((item) => {
+    if (!item.id || seen.has(item.id)) return false;
+    seen.add(item.id);
+    return true;
+  });
+  const serverItems = unique(server);
+  const phoneItems = unique(phone);
+  if (!phoneItems.length) return serverItems;
+  if (!serverItems.length) return phoneItems;
+  const merged: DramaSeries[] = [...serverItems.slice(0, 2)];
+  const rest = serverItems.slice(2);
+  phoneItems.forEach((item, index) => {
+    merged.push(item);
+    if ((index + 1) % 6 === 0 && rest.length) merged.push(rest.shift() as DramaSeries);
+  });
+  merged.push(...rest);
+  return merged;
 }

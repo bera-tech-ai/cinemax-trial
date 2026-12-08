@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { buildDramaQueue, dramaDeepLink, dramaShareUrl, extractDramaCatalogue, findDramaIndex, nextDramaIndex } from "../lib/drama-queue";
+import { buildDramaQueue, dramaDeepLink, dramaShareUrl, extractDramaCatalogue, findDramaIndex, mergeDramaCatalogues, nextDramaIndex } from "../lib/drama-queue";
 import type { MovieDetail, MovieHome, MovieTitle } from "../shared/moviebox";
 
 function title(id: string, name: string): MovieTitle {
@@ -32,6 +32,20 @@ describe("drama queue", () => {
     const queue = buildDramaQueue([a, b], { a: detail(a, [{ season: 1, maxEpisode: 3 }]), b: detail(b, [{ season: 1, maxEpisode: 2 }]) });
     expect(nextDramaIndex(queue, 1)).toBe(3);
     expect(nextDramaIndex(queue, 4)).toBe(0);
+  });
+
+  it("merges server and phone catalogues de-duplicated, server copy winning", () => {
+    const server = [title("s1", "Server One"), title("s2", "Server Two"), title("s3", "Server Three")];
+    const phone = [title("p1", "Phone One"), title("s2", "Phone Copy"), title("p2", "Phone Two")];
+    expect(mergeDramaCatalogues(server, phone).map((item) => item.id)).toEqual(["s1", "s2", "p1", "p2", "s3"]);
+    expect(mergeDramaCatalogues(server, []).map((item) => item.id)).toEqual(["s1", "s2", "s3"]);
+    expect(mergeDramaCatalogues([], phone).map((item) => item.id)).toEqual(["p1", "s2", "p2"]);
+  });
+
+  it("carries direct episode URLs into the queue", () => {
+    const detailWithUrls = { ...detail(a, [{ season: 1, maxEpisode: 2 }]), directEpisodeUrls: { "1|2": "https://cdn.example/2.mp4" } };
+    const queue = buildDramaQueue([a], { a: detailWithUrls });
+    expect(queue.map((item) => item.directVideoUrl)).toEqual(["", "https://cdn.example/2.mp4"]);
   });
 
   it("builds share and deep links", () => {
