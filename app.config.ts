@@ -62,7 +62,7 @@ const publicRuntime = {
 const config: ExpoConfig = {
   name: env.appName,
   slug: env.appSlug,
-  version: "1.3.13",
+  version: "1.3.14",
   extra: {
     ...publicRuntime,
     eas: {
@@ -89,7 +89,9 @@ const config: ExpoConfig = {
     },
     predictiveBackGestureEnabled: false,
     package: env.androidPackage,
-    versionCode: 17,
+    // Firebase (FCM) client config for OneSignal push delivery.
+    googleServicesFile: "./google-services.json",
+    versionCode: 18,
     permissions: ["POST_NOTIFICATIONS", "android.permission.DOWNLOAD_WITHOUT_NOTIFICATION", "WAKE_LOCK", "FOREGROUND_SERVICE", "FOREGROUND_SERVICE_MEDIA_PLAYBACK", "FOREGROUND_SERVICE_DATA_SYNC", "REQUEST_INSTALL_PACKAGES"],
     intentFilters: [
       {
@@ -125,6 +127,14 @@ const config: ExpoConfig = {
     "expo-asset",
     "expo-router",
     "expo-notifications",
+    // Must come after expo-notifications so both notification libraries
+    // coexist (download alerts stay on expo-notifications, push on OneSignal).
+    [
+      "onesignal-expo-plugin",
+      {
+        mode: "production",
+      },
+    ],
     "expo-media-library",
     [
       "expo-audio",

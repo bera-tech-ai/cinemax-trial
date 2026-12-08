@@ -47,7 +47,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create ui-v19 android/app/build/outputs/apk/release/app-release.apk \
-            --title "Cinemax 1.3.13 — Drama-only search" \
-            --notes "Search on the Drama page now searches short dramas only: instant matches from dramas already on your phone, then a deeper phone-direct catalogue search as you type. Results open the series page with its episode grid; liked and saved dramas are marked." \
-          || gh release upload ui-v19 android/app/build/outputs/apk/release/app-release.apk --clobber
+          gh release create ui-v20 android/app/build/outputs/apk/release/app-release.apk \
+            --title "Cinemax 1.3.14 — Push notifications" \
+            --notes "Cinemax can now send you notifications — new dramas, releases and alerts — with no account needed. Allow notifications when Android asks. Tapping a notification opens the app, straight to the drama when the alert links to one." \
+          || gh release upload ui-v20 android/app/build/outputs/apk/release/app-release.apk --clobber

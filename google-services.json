@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "160952183073",
+    "project_id": "cinemax-69957",
+    "storage_bucket": "cinemax-69957.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:160952183073:android:b4f6f69954cf5ffb83f660",
+        "android_client_info": {
+          "package_name": "space.manus.cinemax.t118354901771230"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCXjY9P13MnRfztlXrw3tODtVp9n6RdUzQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

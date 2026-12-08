@@ -1,6 +1,6 @@
 import "@/global.css";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { Stack, useSegments } from "expo-router";
+import { Stack, useRouter, useSegments } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
@@ -20,6 +20,7 @@ import type { EdgeInsets, Metrics, Rect } from "react-native-safe-area-context";
 import { trpc, createTRPCClient } from "@/lib/trpc";
 import { initManusRuntime, subscribeSafeAreaInsets } from "@/lib/_core/manus-runtime";
 import { configureNotifications } from "@/lib/notifications";
+import { initPushNotifications } from "@/lib/push-notifications";
 import { getResolvedTheme, initTheme, subscribeTheme } from "@/lib/theme";
 
 const DEFAULT_WEB_INSETS: EdgeInsets = { top: 0, right: 0, bottom: 0, left: 0 };
@@ -31,6 +32,7 @@ export const unstable_settings = {
 
 export default function RootLayout() {
   const segments = useSegments();
+  const router = useRouter();
   const initialInsets = initialWindowMetrics?.insets ?? DEFAULT_WEB_INSETS;
   const initialFrame = initialWindowMetrics?.frame ?? DEFAULT_WEB_FRAME;
 
@@ -41,6 +43,10 @@ export default function RootLayout() {
   useEffect(() => {
     initManusRuntime();
     void configureNotifications();
+    // OneSignal push (guest device registration, no account). Notification
+    // taps carrying a cinemax:// deep link route into the app.
+    void initPushNotifications((route) => router.push(route as never));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Appearance: load the saved theme, and remount the tree whenever it
