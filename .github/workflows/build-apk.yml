@@ -47,7 +47,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create ui-v15 android/app/build/outputs/apk/release/app-release.apk \
-            --title "Cinemax 1.3.9 — MovieBox-style hero: slideshow with trailers, posters fixed" \
-            --notes "Home hero rebuilt like MovieBox: swipeable featured slideshow with dots and arrows, real backdrop artwork (never the stock placeholder again), and the muted trailer auto-plays inside the hero a few seconds in, advancing when it ends. Poster images now load at phone size instead of multi-megabyte originals, so home rows fill in fast instead of showing blank cards, with cover/backdrop fallback if an image fails." \
-          || gh release upload ui-v15 android/app/build/outputs/apk/release/app-release.apk --clobber
+          gh release create ui-v16 android/app/build/outputs/apk/release/app-release.apk \
+            --title "Cinemax 1.3.10 — Shorts probe (test)" \
+            --notes "Adds a clearly labelled Shorts probe (test) under More. It asks the provider for the short-drama catalogue directly from the phone and shows the raw result, to test whether the server region gate can be bypassed. No shipped feature behaviour changed." \
+          || gh release upload ui-v16 android/app/build/outputs/apk/release/app-release.apk --clobber
