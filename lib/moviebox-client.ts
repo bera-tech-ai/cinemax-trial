@@ -90,6 +90,13 @@ export function useMovieDetail(input: { subjectId: string }, options?: Options<M
   });
 }
 
+export function fetchMovieDetail(subjectId: string): Promise<MovieDetail> {
+  return withFallback(
+    () => direct.detail(subjectId),
+    (client) => client.moviebox.detail.query({ subjectId }),
+  );
+}
+
 export function useMoviePlayback(input: { subjectId: string; detailPath: string; season: number; episode: number }, options?: Options<MoviePlayback>) {
   return useQuery<MoviePlayback, Error>({
     queryKey: ["cinemax", "playback", input.subjectId, input.detailPath, input.season, input.episode],

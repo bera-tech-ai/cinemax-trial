@@ -62,7 +62,7 @@ const publicRuntime = {
 const config: ExpoConfig = {
   name: env.appName,
   slug: env.appSlug,
-  version: "1.3.7",
+  version: "1.3.8",
   extra: {
     ...publicRuntime,
     eas: {
@@ -71,7 +71,7 @@ const config: ExpoConfig = {
   },
   orientation: "default",
   icon: "./assets/images/icon.png",
-  scheme: env.scheme,
+  scheme: env.scheme, // cinemax:// is registered via the Android intent filter below
   userInterfaceStyle: "automatic",
   ios: {
     supportsTablet: true,
@@ -89,7 +89,7 @@ const config: ExpoConfig = {
     },
     predictiveBackGestureEnabled: false,
     package: env.androidPackage,
-    versionCode: 11,
+    versionCode: 12,
     permissions: ["POST_NOTIFICATIONS", "android.permission.DOWNLOAD_WITHOUT_NOTIFICATION", "WAKE_LOCK", "FOREGROUND_SERVICE", "FOREGROUND_SERVICE_MEDIA_PLAYBACK", "FOREGROUND_SERVICE_DATA_SYNC", "REQUEST_INSTALL_PACKAGES"],
     intentFilters: [
       {
@@ -97,8 +97,19 @@ const config: ExpoConfig = {
         autoVerify: true,
         data: [
           {
-            scheme: env.scheme,
+            scheme: env.scheme, // cinemax:// is registered via the Android intent filter below
             host: "*",
+          },
+        ],
+        category: ["BROWSABLE", "DEFAULT"],
+      },
+      {
+        // Share links: cinemax://drama/<seriesId>/<episode>
+        action: "VIEW",
+        data: [
+          {
+            scheme: "cinemax",
+            host: "drama",
           },
         ],
         category: ["BROWSABLE", "DEFAULT"],

@@ -8,6 +8,7 @@ import { CINEMAX } from "@/components/cinemax";
 
 const tabs = {
   index: { title: "Home", icon: "home" },
+  drama: { title: "Drama", icon: "smart-display" },
   explore: { title: "Explore", icon: "explore" },
   live: { title: "Live", icon: "live-tv" },
   library: { title: "Library", icon: "video-library" },
@@ -25,7 +26,7 @@ export default function TabLayout() {
         tabBarActiveTintColor: CINEMAX.red,
         tabBarInactiveTintColor: CINEMAX.muted,
         tabBarButton: HapticTab,
-        tabBarLabelStyle: { fontSize: 10, fontWeight: "700", marginTop: 2 },
+        tabBarLabelStyle: { fontSize: 9, fontWeight: "700", marginTop: 2 },
         tabBarStyle: {
           height: 60 + bottomPadding,
           paddingTop: 7,
@@ -41,6 +42,7 @@ export default function TabLayout() {
       })}
     >
       <Tabs.Screen name="index" options={{ title: tabs.index.title }} />
+      <Tabs.Screen name="drama" options={{ title: tabs.drama.title }} />
       <Tabs.Screen name="explore" options={{ title: tabs.explore.title }} />
       <Tabs.Screen name="live" options={{ title: tabs.live.title }} />
       <Tabs.Screen name="library" options={{ title: tabs.library.title }} />

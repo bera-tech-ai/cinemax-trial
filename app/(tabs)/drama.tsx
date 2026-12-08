@@ -1,0 +1,460 @@
+import { Image as ExpoImage } from "expo-image";
+import { Href, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import { useVideoPlayer, VideoView } from "expo-video";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  ActivityIndicator,
+  FlatList,
+  Platform,
+  Pressable,
+  Share,
+  Text,
+  View,
+  type ViewToken,
+} from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+import { CINEMAX, Icon, Wordmark } from "@/components/cinemax";
+import { buildDramaQueue, dramaShareUrl, extractDramaCatalogue, findDramaIndex, nextDramaIndex, type DramaQueueItem } from "@/lib/drama-queue";
+import { dramaEpisodeKey, listDramaLikes, listSavedDramaSeries, toggleDramaLike, toggleSavedDramaSeries } from "@/lib/drama-store";
+import { fetchMovieDetail, useMovieHome, useMoviePlayback } from "@/lib/moviebox-client";
+import type { MovieDetail, MovieTitle } from "@shared/moviebox";
+
+const PLAYER_REFERER = "https://123movienow.cc/";
+const PLAYER_USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36";
+
+type Mode = "for-you" | "following";
+
+function contentTypeFor(url: string): "auto" | "hls" | "dash" {
+  const clean = url.split("?", 1)[0].toLowerCase();
+  if (clean.endsWith(".m3u8")) return "hls";
+  if (clean.endsWith(".mpd")) return "dash";
+  return "auto";
+}
+
+function RailButton({ icon, label, active = false, red = false, onPress }: { icon: "favorite" | "favorite-border" | "bookmark" | "bookmark-border" | "share" | "fast-forward"; label: string; active?: boolean; red?: boolean; onPress: () => void }) {
+  return (
+    <Pressable onPress={onPress} hitSlop={8} style={({ pressed }) => [{ alignItems: "center", gap: 3 }, pressed && { opacity: 0.7 }]}>
+      <View style={{ width: red ? 54 : 48, height: red ? 54 : 48, borderRadius: 27, backgroundColor: red ? CINEMAX.red : "rgba(10,10,10,0.55)", borderWidth: red ? 0 : 1, borderColor: "rgba(255,255,255,0.18)", alignItems: "center", justifyContent: "center" }}>
+        <Icon name={icon} size={red ? 27 : 24} color={active && !red ? CINEMAX.red : "#FFFFFF"} />
+      </View>
+      <Text style={{ color: "#FFFFFF", fontSize: 10, fontWeight: "800", textShadowColor: "rgba(0,0,0,0.9)", textShadowRadius: 4 }}>{label}</Text>
+    </Pressable>
+  );
+}
+
+function EpisodePage({ item, height, active, near, focused, liked, saved, onEnded, onToggleLike, onToggleSave, onShare, onNextDrama, onOpenSeries }: {
+  item: DramaQueueItem;
+  height: number;
+  active: boolean;
+  near: boolean;
+  focused: boolean;
+  liked: boolean;
+  saved: boolean;
+  onEnded: () => void;
+  onToggleLike: () => void;
+  onToggleSave: () => void;
+  onShare: () => void;
+  onNextDrama: () => void;
+  onOpenSeries: () => void;
+}) {
+  const playback = useMoviePlayback(
+    { subjectId: item.series.id, detailPath: item.detail.detailPath, season: item.season, episode: item.episode },
+    { enabled: near, retry: 1, staleTime: 5 * 60 * 1000 },
+  );
+  const stream = useMemo(() => {
+    const streams = playback.data?.streams ?? [];
+    return [...streams].sort((a, b) => {
+      const da = a.resolution > 0 ? Math.abs(a.resolution - 720) : 10000;
+      const db = b.resolution > 0 ? Math.abs(b.resolution - 720) : 10000;
+      return da - db;
+    })[0];
+  }, [playback.data?.streams]);
+  const rawUrl = stream?.url ?? "";
+  const streamUrl = rawUrl.split("|")[0].trim();
+  const source = streamUrl
+    ? {
+        uri: streamUrl,
+        headers: Platform.OS === "web" ? undefined : { Referer: PLAYER_REFERER, Origin: PLAYER_REFERER.replace(/\/$/, ""), "User-Agent": PLAYER_USER_AGENT },
+        contentType: contentTypeFor(streamUrl),
+        useCaching: Platform.OS !== "web",
+        metadata: { title: `${item.series.title} · Ep ${item.episode}`, artist: "Cinemax" },
+      }
+    : null;
+  const player = useVideoPlayer(source, (instance) => { instance.timeUpdateEventInterval = 0.25; instance.loop = false; });
+  const [pausedByUser, setPausedByUser] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [playerError, setPlayerError] = useState(false);
+  const endedRef = useRef(false);
+  const onEndedRef = useRef(onEnded);
+  useEffect(() => { onEndedRef.current = onEnded; }, [onEnded]);
+
+  useEffect(() => {
+    if (active && focused && !pausedByUser && streamUrl) {
+      try { player.play(); } catch { /* player not ready yet; statusChange retries below */ }
+    } else {
+      try { player.pause(); } catch { /* not ready */ }
+    }
+  }, [active, focused, pausedByUser, player, streamUrl]);
+
+  useEffect(() => {
+    const endSub = player.addListener("playToEnd", () => {
+      if (endedRef.current) return;
+      endedRef.current = true;
+      onEndedRef.current();
+    });
+    const timeSub = player.addListener("timeUpdate", ({ currentTime }) => {
+      const duration = player.duration || 0;
+      if (duration > 0) setProgress(Math.min(1, Math.max(0, currentTime / duration)));
+    });
+    const statusSub = player.addListener("statusChange", ({ status }) => {
+      if (status === "error") setPlayerError(true);
+      if (status === "readyToPlay") {
+        setPlayerError(false);
+        if (active && focused && !pausedByUser) { try { player.play(); } catch { /* ignore */ } }
+      }
+    });
+    return () => { endSub.remove(); timeSub.remove(); statusSub.remove(); };
+  }, [player, active, focused, pausedByUser]);
+
+  const poster = item.detail.backdrop || item.detail.cover || item.series.backdrop || item.series.cover;
+  const showLoading = near && !streamUrl && (playback.isLoading || playback.isFetching);
+  const showError = near && !showLoading && (playback.isError || playerError || (playback.data && !streamUrl));
+
+  return (
+    <View style={{ height, backgroundColor: "#000000", overflow: "hidden" }}>
+      {poster ? <ExpoImage source={{ uri: poster }} style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, opacity: streamUrl ? 0 : 0.75 }} contentFit="cover" cachePolicy="memory-disk" /> : null}
+      {streamUrl ? (
+        <VideoView player={player} style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }} nativeControls={false} contentFit="cover" allowsPictureInPicture={false} />
+      ) : null}
+      <Pressable
+        onPress={() => setPausedByUser((value) => !value)}
+        style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }}
+        accessibilityLabel={pausedByUser ? "Play episode" : "Pause episode"}
+      />
+      {pausedByUser && active ? (
+        <View pointerEvents="none" style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, alignItems: "center", justifyContent: "center" }}>
+          <View style={{ width: 74, height: 74, borderRadius: 37, backgroundColor: "rgba(0,0,0,0.55)", alignItems: "center", justifyContent: "center" }}>
+            <Icon name="play-arrow" size={42} color="#FFFFFF" />
+          </View>
+        </View>
+      ) : null}
+      {showLoading ? (
+        <View pointerEvents="none" style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, alignItems: "center", justifyContent: "center", gap: 10 }}>
+          <ActivityIndicator color={CINEMAX.red} size="large" />
+          <Text style={{ color: "#FFFFFF", fontSize: 12, fontWeight: "800" }}>Loading episode…</Text>
+        </View>
+      ) : null}
+      {showError && active ? (
+        <View style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, alignItems: "center", justifyContent: "center", paddingHorizontal: 36 }}>
+          <Text style={{ color: "#FFFFFF", fontSize: 17, fontWeight: "900", textAlign: "center" }}>This episode could not load.</Text>
+          <Pressable onPress={() => { setPlayerError(false); void playback.refetch(); }} style={{ marginTop: 14, paddingHorizontal: 20, paddingVertical: 11, borderRadius: 22, backgroundColor: CINEMAX.red }}>
+            <Text style={{ color: "#FFFFFF", fontWeight: "900" }}>Try again</Text>
+          </Pressable>
+        </View>
+      ) : null}
+
+      <View style={{ position: "absolute", right: 12, bottom: 104, alignItems: "center", gap: 17 }}>
+        <RailButton icon={liked ? "favorite" : "favorite-border"} label="Like" active={liked} onPress={onToggleLike} />
+        <RailButton icon={saved ? "bookmark" : "bookmark-border"} label="Save" active={saved} onPress={onToggleSave} />
+        <RailButton icon="share" label="Share" onPress={onShare} />
+        <RailButton icon="fast-forward" label="Next drama" red onPress={onNextDrama} />
+      </View>
+
+      <View style={{ position: "absolute", left: 16, right: 92, bottom: 24 }}>
+        <Pressable onPress={onOpenSeries} hitSlop={6}>
+          <Text style={{ color: "#FFFFFF", fontSize: 19, fontWeight: "900", textShadowColor: "rgba(0,0,0,0.9)", textShadowRadius: 6 }} numberOfLines={2}>{item.series.title}</Text>
+        </Pressable>
+        <Text style={{ color: CINEMAX.red, fontSize: 13, fontWeight: "900", marginTop: 5, textShadowColor: "rgba(0,0,0,0.9)", textShadowRadius: 5 }}>
+          Ep {item.episode}{item.episodeTitle && item.episodeTitle !== `Episode ${item.episode}` ? ` · ${item.episodeTitle}` : ""}{item.season > 1 ? ` · Season ${item.season}` : ""}
+        </Text>
+        {item.detail.description ? (
+          <Text style={{ color: "#F2F2F2", fontSize: 12, lineHeight: 17, marginTop: 6, textShadowColor: "rgba(0,0,0,0.9)", textShadowRadius: 5 }} numberOfLines={2}>{item.detail.description}</Text>
+        ) : null}
+        <View style={{ height: 3, borderRadius: 2, backgroundColor: "rgba(255,255,255,0.28)", marginTop: 12, overflow: "hidden" }}>
+          <View style={{ width: `${Math.round(progress * 100)}%`, height: "100%", backgroundColor: CINEMAX.red }} />
+        </View>
+      </View>
+    </View>
+  );
+}
+
+export default function DramaScreen() {
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const params = useLocalSearchParams<{ seriesId?: string; season?: string; episode?: string; nonce?: string }>();
+  const homeQuery = useMovieHome({ staleTime: 5 * 60 * 1000 });
+  const [mode, setMode] = useState<Mode>("for-you");
+  const [extraSeries, setExtraSeries] = useState<MovieTitle | null>(null);
+  const [details, setDetails] = useState<Record<string, MovieDetail>>({});
+  const [likedKeys, setLikedKeys] = useState<string[]>([]);
+  const [savedIds, setSavedIds] = useState<string[]>([]);
+  const [currentIndex, setCurrentIndex] = useState(0);
+  const [pageHeight, setPageHeight] = useState(0);
+  const [focused, setFocused] = useState(true);
+  const [pendingAction, setPendingAction] = useState<"advance" | "skip" | null>(null);
+  const [failedIds, setFailedIds] = useState<string[]>([]);
+  const listRef = useRef<FlatList<DramaQueueItem>>(null);
+  const detailsRef = useRef<Record<string, MovieDetail>>({});
+  const loadingRef = useRef<Set<string>>(new Set());
+  const failedRef = useRef<Set<string>>(new Set());
+  const appliedTargetRef = useRef("");
+  const currentIndexRef = useRef(0);
+  useEffect(() => { currentIndexRef.current = currentIndex; }, [currentIndex]);
+
+  useFocusEffect(useCallback(() => {
+    setFocused(true);
+    return () => setFocused(false);
+  }, []));
+
+  useEffect(() => {
+    void listDramaLikes().then(setLikedKeys).catch(() => undefined);
+    void listSavedDramaSeries().then(setSavedIds).catch(() => undefined);
+  }, []);
+
+  const catalogue = useMemo(() => {
+    const base = extractDramaCatalogue(homeQuery.data);
+    if (extraSeries && !base.some((item) => item.id === extraSeries.id)) return [extraSeries, ...base];
+    return base;
+  }, [homeQuery.data, extraSeries]);
+
+  const visibleCatalogue = useMemo(
+    () => (mode === "following" ? catalogue.filter((item) => savedIds.includes(item.id)) : catalogue),
+    [catalogue, mode, savedIds],
+  );
+
+  const queue = useMemo(() => buildDramaQueue(visibleCatalogue, details), [visibleCatalogue, details]);
+  const queueRef = useRef<DramaQueueItem[]>([]);
+  useEffect(() => { queueRef.current = queue; }, [queue]);
+
+  const loadDetail = useCallback(async (seriesId: string): Promise<MovieDetail | null> => {
+    if (detailsRef.current[seriesId]) return detailsRef.current[seriesId];
+    if (loadingRef.current.has(seriesId) || failedRef.current.has(seriesId)) return null;
+    loadingRef.current.add(seriesId);
+    try {
+      const detail = await fetchMovieDetail(seriesId);
+      detailsRef.current = { ...detailsRef.current, [seriesId]: detail };
+      setDetails(detailsRef.current);
+      return detail;
+    } catch {
+      failedRef.current.add(seriesId);
+      setFailedIds((current) => (current.includes(seriesId) ? current : [...current, seriesId]));
+      return null;
+    } finally {
+      loadingRef.current.delete(seriesId);
+    }
+  }, []);
+
+  // Load series details in catalogue order so the queue grows deterministically:
+  // the first drama becomes playable immediately, the rest append behind it.
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      for (const item of visibleCatalogue) {
+        if (cancelled) return;
+        if (!detailsRef.current[item.id] && !failedRef.current.has(item.id)) await loadDetail(item.id);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [visibleCatalogue, loadDetail]);
+
+  const scrollTo = useCallback((index: number, animated = true) => {
+    if (index < 0) return;
+    setCurrentIndex(index);
+    requestAnimationFrame(() => {
+      try { listRef.current?.scrollToIndex({ index, animated }); } catch { /* list not laid out yet */ }
+    });
+  }, []);
+
+  // Deep-link / series-page target: jump to that exact episode once it is in the queue.
+  useEffect(() => {
+    const seriesId = String(params.seriesId ?? "");
+    if (!seriesId) return;
+    const season = Number(params.season ?? 1) || 1;
+    const episode = Number(params.episode ?? 1) || 1;
+    const targetKey = `${seriesId}|${season}|${episode}|${params.nonce ?? ""}`;
+    if (appliedTargetRef.current === targetKey) return;
+    if (mode !== "for-you") setMode("for-you");
+    if (!catalogue.some((item) => item.id === seriesId) && extraSeries?.id !== seriesId) {
+      void loadDetail(seriesId).then((detail) => {
+        if (detail) setExtraSeries(detail);
+      });
+      return;
+    }
+    const index = findDramaIndex(queue, seriesId, season, episode);
+    if (index >= 0 && pageHeight > 0) {
+      appliedTargetRef.current = targetKey;
+      scrollTo(index, false);
+    } else if (!details[seriesId]) {
+      void loadDetail(seriesId);
+    }
+  }, [params.seriesId, params.season, params.episode, params.nonce, catalogue, extraSeries, queue, pageHeight, details, loadDetail, mode, scrollTo]);
+
+  const allVisibleLoaded = visibleCatalogue.length > 0 && visibleCatalogue.every((item) => details[item.id] || failedIds.includes(item.id));
+
+  const advance = useCallback(() => {
+    const items = queueRef.current;
+    const index = currentIndexRef.current;
+    if (!items.length) return;
+    if (index + 1 < items.length) { scrollTo(index + 1); return; }
+    if (allVisibleLoaded) { scrollTo(0); return; }
+    setPendingAction("advance");
+  }, [allVisibleLoaded, scrollTo]);
+
+  const skipDrama = useCallback(() => {
+    const items = queueRef.current;
+    if (!items.length) return;
+    const target = nextDramaIndex(items, currentIndexRef.current);
+    const currentSeries = items[currentIndexRef.current]?.series.id;
+    if (target >= 0 && items[target]?.series.id !== currentSeries) { scrollTo(target); return; }
+    if (allVisibleLoaded) { scrollTo(0); return; }
+    setPendingAction("skip");
+  }, [allVisibleLoaded, scrollTo]);
+
+  useEffect(() => {
+    if (!pendingAction || !queue.length) return;
+    if (pendingAction === "advance" && currentIndex + 1 < queue.length) {
+      setPendingAction(null);
+      scrollTo(currentIndex + 1);
+    } else if (pendingAction === "skip") {
+      const target = nextDramaIndex(queue, currentIndex);
+      if (target >= 0 && queue[target]?.series.id !== queue[currentIndex]?.series.id) {
+        setPendingAction(null);
+        scrollTo(target);
+      } else if (allVisibleLoaded) {
+        setPendingAction(null);
+        scrollTo(0);
+      }
+    } else if (pendingAction === "advance" && allVisibleLoaded) {
+      setPendingAction(null);
+      scrollTo(0);
+    }
+  }, [pendingAction, queue, currentIndex, allVisibleLoaded, scrollTo]);
+
+  const onViewableItemsChanged = useRef(({ viewableItems }: { viewableItems: ViewToken[] }) => {
+    const first = viewableItems.find((entry) => entry.isViewable && typeof entry.index === "number");
+    if (first && typeof first.index === "number") setCurrentIndex(first.index);
+  }).current;
+
+  const switchMode = (next: Mode) => {
+    if (next === mode) return;
+    setMode(next);
+    setPendingAction(null);
+    setCurrentIndex(0);
+    requestAnimationFrame(() => { try { listRef.current?.scrollToOffset({ offset: 0, animated: false }); } catch { /* ignore */ } });
+  };
+
+  const shareItem = async (item: DramaQueueItem) => {
+    const url = dramaShareUrl(item.series.id, item.episode, item.season);
+    try {
+      await Share.share({
+        title: `${item.series.title} · Ep ${item.episode}`,
+        message: `${item.series.title} · Ep ${item.episode} — watch free on Cinemax\n${url}`,
+        url,
+      });
+    } catch { /* user dismissed the share sheet */ }
+  };
+
+  const header = (
+    <View style={{ position: "absolute", top: insets.top + 8, left: 14, right: 14, zIndex: 5, flexDirection: "row", alignItems: "center" }}>
+      <Wordmark compact />
+      <View style={{ flex: 1, flexDirection: "row", justifyContent: "center", gap: 22 }}>
+        {(["following", "for-you"] as Mode[]).map((value) => (
+          <Pressable key={value} onPress={() => switchMode(value)} hitSlop={8} style={{ paddingBottom: 5, borderBottomWidth: 3, borderBottomColor: mode === value ? CINEMAX.red : "transparent" }}>
+            <Text style={{ color: mode === value ? "#FFFFFF" : "rgba(255,255,255,0.72)", fontSize: 15, fontWeight: "900", textShadowColor: "rgba(0,0,0,0.9)", textShadowRadius: 5 }}>
+              {value === "following" ? "Following" : "For You"}
+            </Text>
+          </Pressable>
+        ))}
+      </View>
+      <Pressable onPress={() => router.push("/search" as Href)} hitSlop={10} style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: "rgba(10,10,10,0.45)", alignItems: "center", justifyContent: "center" }}>
+        <Icon name="search" size={22} color="#FFFFFF" />
+      </Pressable>
+    </View>
+  );
+
+  if (!queue.length) {
+    const followingEmpty = mode === "following" && catalogue.length > 0 && !visibleCatalogue.length;
+    return (
+      <View style={{ flex: 1, backgroundColor: CINEMAX.bg }}>
+        {header}
+        <View style={{ flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 36 }}>
+          {homeQuery.isLoading || (catalogue.length > 0 && !allVisibleLoaded && !followingEmpty) ? (
+            <>
+              <ActivityIndicator color={CINEMAX.red} size="large" />
+              <Text style={{ color: CINEMAX.white, fontSize: 17, fontWeight: "900", marginTop: 16 }}>Loading short dramas…</Text>
+            </>
+          ) : followingEmpty ? (
+            <>
+              <Icon name="bookmark-border" size={44} color={CINEMAX.red} />
+              <Text style={{ color: CINEMAX.white, fontSize: 19, fontWeight: "900", marginTop: 14, textAlign: "center" }}>No saved dramas yet</Text>
+              <Text style={{ color: CINEMAX.muted, fontSize: 13, lineHeight: 19, marginTop: 8, textAlign: "center" }}>Tap Save on any drama and it will live here in Following.</Text>
+              <Pressable onPress={() => switchMode("for-you")} style={{ marginTop: 18, paddingHorizontal: 22, paddingVertical: 12, borderRadius: 24, backgroundColor: CINEMAX.red }}>
+                <Text style={{ color: "#FFFFFF", fontWeight: "900" }}>Watch For You</Text>
+              </Pressable>
+            </>
+          ) : (
+            <>
+              <Text style={{ color: CINEMAX.white, fontSize: 19, fontWeight: "900", textAlign: "center" }}>Short dramas are unavailable right now.</Text>
+              <Text style={{ color: CINEMAX.muted, fontSize: 13, lineHeight: 19, marginTop: 8, textAlign: "center" }}>Check your connection and try again.</Text>
+              <Pressable onPress={() => void homeQuery.refetch()} style={{ marginTop: 18, paddingHorizontal: 22, paddingVertical: 12, borderRadius: 24, backgroundColor: CINEMAX.red }}>
+                <Text style={{ color: "#FFFFFF", fontWeight: "900" }}>Try again</Text>
+              </Pressable>
+            </>
+          )}
+        </View>
+      </View>
+    );
+  }
+
+  return (
+    <View style={{ flex: 1, backgroundColor: "#000000" }} onLayout={(event) => setPageHeight(event.nativeEvent.layout.height)}>
+      {pageHeight > 0 ? (
+        <FlatList
+          ref={listRef}
+          data={queue}
+          keyExtractor={(item) => item.key}
+          pagingEnabled
+          snapToInterval={pageHeight}
+          decelerationRate="fast"
+          showsVerticalScrollIndicator={false}
+          getItemLayout={(_, index) => ({ length: pageHeight, offset: pageHeight * index, index })}
+          initialNumToRender={1}
+          maxToRenderPerBatch={2}
+          windowSize={3}
+          removeClippedSubviews={false}
+          onViewableItemsChanged={onViewableItemsChanged}
+          viewabilityConfig={{ itemVisiblePercentThreshold: 80 }}
+          onMomentumScrollEnd={(event) => {
+            const index = Math.round(event.nativeEvent.contentOffset.y / pageHeight);
+            if (index >= 0 && index < queue.length) setCurrentIndex(index);
+          }}
+          renderItem={({ item, index }) => (
+            <EpisodePage
+              item={item}
+              height={pageHeight}
+              active={index === currentIndex}
+              near={Math.abs(index - currentIndex) <= 1}
+              focused={focused}
+              liked={likedKeys.includes(dramaEpisodeKey(item.series.id, item.season, item.episode))}
+              saved={savedIds.includes(item.series.id)}
+              onEnded={advance}
+              onToggleLike={() => void toggleDramaLike(item.series.id, item.season, item.episode).then(setLikedKeys).catch(() => undefined)}
+              onToggleSave={() => void toggleSavedDramaSeries(item.series.id).then(setSavedIds).catch(() => undefined)}
+              onShare={() => void shareItem(item)}
+              onNextDrama={skipDrama}
+              onOpenSeries={() => router.push({ pathname: "/drama-series/[id]", params: { id: item.series.id, season: String(item.season), episode: String(item.episode) } })}
+            />
+          )}
+        />
+      ) : null}
+      {header}
+      {pendingAction ? (
+        <View pointerEvents="none" style={{ position: "absolute", top: insets.top + 58, alignSelf: "center", flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 18, backgroundColor: "rgba(10,10,10,0.72)" }}>
+          <ActivityIndicator color={CINEMAX.red} size="small" />
+          <Text style={{ color: "#FFFFFF", fontSize: 12, fontWeight: "800" }}>{pendingAction === "skip" ? "Finding the next drama…" : "Loading the next episode…"}</Text>
+        </View>
+      ) : null}
+    </View>
+  );
+}
