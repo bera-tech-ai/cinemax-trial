@@ -1,6 +1,6 @@
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
 import { Tabs } from "expo-router";
-import { Platform } from "react-native";
+import { Platform, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { HapticTab } from "@/components/haptic-tab";
@@ -23,7 +23,7 @@ export default function TabLayout() {
       screenOptions={({ route }) => ({
         headerShown: false,
         tabBarShowLabel: true,
-        tabBarActiveTintColor: CINEMAX.red,
+        tabBarActiveTintColor: CINEMAX.white,
         tabBarInactiveTintColor: CINEMAX.muted,
         tabBarButton: HapticTab,
         tabBarLabelStyle: { fontSize: 9, fontWeight: "700", marginTop: 2 },
@@ -37,7 +37,12 @@ export default function TabLayout() {
         },
         tabBarIcon: ({ color, focused }) => {
           const tab = tabs[route.name as keyof typeof tabs] ?? tabs.index;
-          return <MaterialIcons name={tab.icon as keyof typeof MaterialIcons.glyphMap} size={focused ? 23 : 22} color={color} />;
+          return (
+          <>
+            <MaterialIcons name={tab.icon as keyof typeof MaterialIcons.glyphMap} size={focused ? 23 : 22} color={color} />
+            {focused ? <View style={{ width: 4, height: 4, borderRadius: 2, backgroundColor: CINEMAX.red, marginTop: 2 }} /> : null}
+          </>
+        );
         },
       })}
     >

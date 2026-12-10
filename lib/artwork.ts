@@ -16,7 +16,7 @@ export function sizedArtwork(url: string, width: number): string {
   }
   if (!/(^|\.)aoneroom\.com$/i.test(parsed.hostname)) return url;
   if (parsed.searchParams.has("x-oss-process")) return url;
-  const process = `image/resize,w_${Math.round(width)}/format,jpg/quality,q_82`;
+  const process = `image/resize,w_${Math.round(width)}/format,jpg/quality,q_88`;
   const separator = parsed.search ? "&" : "?";
   return `${url}${separator}x-oss-process=${process}`;
 }

@@ -39,7 +39,7 @@ export const posterImages = [
 ];
 
 export type IconName = React.ComponentProps<typeof MaterialIcons>["name"];
-export type PosterItem = { id?: string; title: string; meta?: string; image: string; fallbackImage?: string };
+export type PosterItem = { id?: string; title: string; meta?: string; image: string; fallbackImage?: string; progress?: number };
 
 export function Icon({ name, size = 22, color = CINEMAX.white }: { name: IconName; size?: number; color?: string }) {
   return <MaterialIcons name={name} size={size} color={color} />;
@@ -48,10 +48,7 @@ export function Icon({ name, size = 22, color = CINEMAX.white }: { name: IconNam
 export function Wordmark({ compact = false }: { compact?: boolean }) {
   return (
     <View style={styles.wordmarkRow}>
-      <View style={styles.wordmarkPlay}>
-        <Icon name="play-arrow" size={compact ? 12 : 15} color={CINEMAX.onAccent} />
-      </View>
-      <Text style={[styles.wordmark, compact && styles.wordmarkCompact, { color: CINEMAX.white }]}>CINEMAX</Text>
+      <Text style={[styles.wordmark, compact && styles.wordmarkCompact, { color: CINEMAX.white }]}><Text style={{ color: CINEMAX.red }}>C</Text>inemax</Text>
     </View>
   );
 }
@@ -111,14 +108,14 @@ export function Chip({ label, active = false, onPress }: { label: string; active
   return (
     <Pressable
       onPress={onPress}
-      style={({ pressed }) => [styles.chip, { backgroundColor: active ? CINEMAX.red : CINEMAX.surfaceRaised }, pressed && styles.pressed]}
+      style={({ pressed }) => [styles.chip, { backgroundColor: active ? CINEMAX.white : CINEMAX.surfaceRaised }, pressed && styles.pressed]}
     >
-      <Text style={[styles.chipText, { color: active ? CINEMAX.onAccent : CINEMAX.muted }]}>{label}</Text>
+      <Text style={[styles.chipText, { color: active ? CINEMAX.bg : CINEMAX.muted }]}>{label}</Text>
     </Pressable>
   );
 }
 
-export function PosterCard({ title, meta, image, fallbackImage, width = 116, onPress }: { title: string; meta?: string; image: ImageSourcePropType | string; fallbackImage?: string; width?: number; onPress?: () => void }) {
+export function PosterCard({ title, meta, image, fallbackImage, width = 116, progress, onPress }: { title: string; meta?: string; image: ImageSourcePropType | string; fallbackImage?: string; width?: number; progress?: number; onPress?: () => void }) {
   const candidates = [typeof image === "string" ? image : "", fallbackImage ?? ""].filter(Boolean);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => { setAttempt(0); }, [image, fallbackImage]);
@@ -139,6 +136,11 @@ export function PosterCard({ title, meta, image, fallbackImage, width = 116, onP
         ) : (
           <Icon name="movie" size={30} color={CINEMAX.muted} />
         )}
+        {progress && progress > 0 ? (
+          <View style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: 3, backgroundColor: "rgba(255,255,255,0.28)" }}>
+            <View style={{ width: `${Math.max(0, Math.min(100, progress))}%`, height: 3, backgroundColor: CINEMAX.red }} />
+          </View>
+        ) : null}
       </View>
       <Text style={[styles.posterTitle, { color: CINEMAX.white }]} numberOfLines={2}>{title}</Text>
       {meta ? <Text style={[styles.posterMeta, { color: CINEMAX.muted }]} numberOfLines={1}>{meta}</Text> : null}
@@ -158,9 +160,26 @@ export function PosterRail({ items, onPress }: { items: PosterItem[]; onPress?: 
       maxToRenderPerBatch={6}
       windowSize={5}
       renderItem={({ item, index }) => (
-        <PosterCard title={item.title} meta={item.meta} image={item.image} fallbackImage={item.fallbackImage} onPress={() => onPress?.(item, index)} />
+        <PosterCard title={item.title} meta={item.meta} image={item.image} fallbackImage={item.fallbackImage} progress={item.progress} onPress={() => onPress?.(item, index)} />
       )}
     />
+  );
+}
+
+export function SkeletonRail({ title = true }: { title?: boolean }) {
+  return (
+    <View>
+      {title ? <View style={{ marginHorizontal: 16, marginTop: 24, marginBottom: 11, width: 150, height: 18, borderRadius: 6, backgroundColor: CINEMAX.surfaceRaised }} /> : null}
+      <View style={{ flexDirection: "row", gap: 12, paddingHorizontal: 16, overflow: "hidden" }}>
+        {[0, 1, 2, 3].map((index) => (
+          <View key={index} style={{ width: 116, gap: 6 }}>
+            <View style={{ width: 116, height: 165, borderRadius: 10, backgroundColor: CINEMAX.surface }} />
+            <View style={{ width: 92, height: 12, borderRadius: 5, backgroundColor: CINEMAX.surfaceRaised }} />
+            <View style={{ width: 58, height: 10, borderRadius: 5, backgroundColor: CINEMAX.surface }} />
+          </View>
+        ))}
+      </View>
+    </View>
   );
 }
 
@@ -178,7 +197,7 @@ export function Hero({ title, subtitle, image, fallbackImage, cta = "Watch now",
         <Text style={styles.heroTitle}>{title}</Text>
         <Text style={styles.heroSubtitle}>{subtitle}</Text>
         <Pressable onPress={onPress} style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}>
-          <Icon name="play-arrow" size={18} color={CINEMAX.onAccent} />
+          <Icon name="play-arrow" size={18} color="#000000" />
           <Text style={styles.primaryButtonText}>{cta}</Text>
         </Pressable>
       </View>
@@ -227,7 +246,7 @@ export const styles = StyleSheet.create({
   iconButton: { width: 36, height: 36, alignItems: "center", justifyContent: "center" },
   wordmarkRow: { flexDirection: "row", alignItems: "center", gap: 7 },
   wordmarkPlay: { width: 22, height: 22, borderRadius: 7, backgroundColor: CINEMAX.red, alignItems: "center", justifyContent: "center" },
-  wordmark: { color: CINEMAX.white, fontSize: 20, fontStyle: "italic", fontWeight: "900", letterSpacing: 1.5 },
+  wordmark: { color: CINEMAX.white, fontSize: 22, fontWeight: "900", letterSpacing: -0.5 },
   wordmarkCompact: { fontSize: 16 },
   hero: { height: 360, marginHorizontal: 12, overflow: "hidden", borderRadius: 24, justifyContent: "flex-end" },
   heroImage: { borderRadius: 24 },
@@ -235,14 +254,14 @@ export const styles = StyleSheet.create({
   heroKicker: { color: CINEMAX.red, fontSize: 10, fontWeight: "800", letterSpacing: 1.4, marginBottom: 6, textShadowColor: "rgba(0,0,0,0.85)", textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 4 },
   heroTitle: { color: CINEMAX.white, fontSize: 32, fontWeight: "900", letterSpacing: -0.8, textShadowColor: "rgba(0,0,0,0.85)", textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 6 },
   heroSubtitle: { color: "#F2F2F2", fontSize: 13, marginTop: 5, marginBottom: 16, textShadowColor: "rgba(0,0,0,0.85)", textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 4 },
-  primaryButton: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: CINEMAX.red, paddingHorizontal: 18, paddingVertical: 11, borderRadius: 22 },
-  primaryButtonText: { color: CINEMAX.white, fontWeight: "800", fontSize: 13 },
+  primaryButton: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: "#FFFFFF", paddingHorizontal: 18, paddingVertical: 11, borderRadius: 22 },
+  primaryButtonText: { color: "#000000", fontWeight: "800", fontSize: 13 },
   sectionHeader: { paddingHorizontal: 16, paddingTop: 24, paddingBottom: 11, flexDirection: "row", alignItems: "center" },
   sectionTitle: { color: CINEMAX.white, fontSize: 18, fontWeight: "800", flex: 1 },
-  sectionAction: { color: CINEMAX.white, fontSize: 12, fontWeight: "700" },
+  sectionAction: { color: CINEMAX.muted, fontSize: 12, fontWeight: "700" },
   rail: { paddingHorizontal: 16, gap: 12 },
   posterCard: { gap: 6 },
-  posterImage: { borderRadius: 14, backgroundColor: CINEMAX.surface },
+  posterImage: { borderRadius: 10, backgroundColor: CINEMAX.surface },
   posterTitle: { color: CINEMAX.white, fontSize: 13, lineHeight: 17, fontWeight: "700" },
   posterMeta: { color: CINEMAX.muted, fontSize: 11 },
   chip: { paddingHorizontal: 15, paddingVertical: 9, borderRadius: 17, backgroundColor: CINEMAX.surfaceRaised },

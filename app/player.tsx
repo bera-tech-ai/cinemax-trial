@@ -91,7 +91,7 @@ function clamp(value: number, min: number, max: number): number {
 
 export default function PlayerScreen() {
   const router = useRouter();
-  const { subjectId, detailPath, title, season, episode, url, streamOptions, live, eventLink, servers, fs } = useLocalSearchParams<{ subjectId?: string; detailPath?: string; title?: string; season?: string; episode?: string; url?: string; streamOptions?: string; live?: string; eventLink?: string; servers?: string; fs?: string }>();
+  const { subjectId, detailPath, title, season, episode, url, streamOptions, live, eventLink, servers, fs, cover } = useLocalSearchParams<{ subjectId?: string; detailPath?: string; title?: string; season?: string; episode?: string; url?: string; streamOptions?: string; live?: string; eventLink?: string; servers?: string; fs?: string; cover?: string }>();
   const id = String(subjectId ?? "");
   const seasonNumber = Number(season ?? 0);
   const episodeNumber = Number(episode ?? 0);
@@ -122,6 +122,7 @@ export default function PlayerScreen() {
   const [playerReady, setPlayerReady] = useState(false);
   const [playerError, setPlayerError] = useState(false);
   const lastPosition = useRef(0);
+  const lastProgressSave = useRef(0);
   const activeStreamIndex = selectedStream ?? preferredStream?.index ?? 0;
   const selectedUrl = (isLive && serverUrl) || directRaw || streams[activeStreamIndex]?.url || "";
   const parsed = useMemo(() => splitStreamOptions(selectedUrl || routeOptions), [selectedUrl, routeOptions]);
@@ -131,7 +132,7 @@ export default function PlayerScreen() {
   const localMedia = /^(file|content):/i.test(mediaSourceUrl);
   const headers = localMedia || Platform.OS === "web" ? undefined : { Referer: options.referer || PLAYER_REFERER, Origin: options.origin || (options.referer || PLAYER_REFERER).replace(/\/$/, ""), ...(options.cookie ? { Cookie: options.cookie } : {}), "User-Agent": options["user-agent"] || PLAYER_USER_AGENT };
   const playerSource = mediaSourceUrl ? { uri: mediaSourceUrl, headers, contentType: contentTypeFor(streamUrl), useCaching: Platform.OS !== "web" && !isLive, metadata: { title: String(title ?? "Cinemax"), artist: "Cinemax" } } : null;
-  const player = useVideoPlayer(playerSource, (instance) => { instance.timeUpdateEventInterval = 5; if (mediaSourceUrl) instance.play(); });
+  const player = useVideoPlayer(playerSource, (instance) => { instance.timeUpdateEventInterval = 0.25; if (mediaSourceUrl) instance.play(); });
   const selectedSubtitle = subtitleList.find((item) => (item.code || item.language) === subtitleKey);
   // Subtitle files are fetched through the Cinemax server whenever one is
   // configured: the direct phone-to-provider route proved unreliable, and the
@@ -211,9 +212,14 @@ export default function PlayerScreen() {
   useEffect(() => {
     let active = true;
     if (!subtitleSourceUrl) return;
-    void fetch(subtitleSourceUrl).then((response) => { if (!response.ok) throw new Error("Subtitle request failed"); return response.text(); }).then((raw) => { if (active) setCues(parseSubtitles(raw)); }).catch(() => { if (active) setCues([]); });
+    const directUrl = selectedSubtitle?.url;
+    const load = async (target: string) => { const response = await fetch(target); if (!response.ok) throw new Error("Subtitle request failed"); return response.text(); };
+    void load(subtitleSourceUrl)
+      .catch(() => (directUrl && directUrl !== subtitleSourceUrl ? load(directUrl) : Promise.reject(new Error("Subtitle request failed"))))
+      .then((raw) => { if (active) setCues(parseSubtitles(raw)); })
+      .catch(() => { if (active) setCues([]); });
     return () => { active = false; };
-  }, [subtitleSourceUrl]);
+  }, [subtitleSourceUrl, selectedSubtitle?.url]);
 
   useEffect(() => {
     if (!subtitleKey) { Reflect.set(player as object, "subtitleTrack", null); return; }
@@ -238,8 +244,12 @@ export default function PlayerScreen() {
       setCaption(activeCue?.text ?? "");
       const duration = player.duration || 0;
       if (!id || isLive || duration <= 0 || currentTime <= 0) return;
+      // Captions sample at 0.25s; progress writes stay throttled to ~5s.
+      const now = Date.now();
+      if (now - lastProgressSave.current < 5000 && currentTime / duration < 0.95) return;
+      lastProgressSave.current = now;
       const finished = currentTime / duration >= 0.95;
-      void saveProgress({ id, title: displayTitle, cover: "", detailPath: String(detailPath ?? ""), isSeries: seasonNumber > 0, season: seasonNumber, episode: episodeNumber, position: finished ? duration : currentTime, duration, percent: finished ? 100 : Math.round((currentTime / duration) * 100) });
+      void saveProgress({ id, title: displayTitle, cover: String(cover ?? ""), detailPath: String(detailPath ?? ""), isSeries: seasonNumber > 0, season: seasonNumber, episode: episodeNumber, position: finished ? duration : currentTime, duration, percent: finished ? 100 : Math.round((currentTime / duration) * 100) });
     });
     return () => { statusSubscription.remove(); timeSubscription.remove(); };
   }, [id, title, detailPath, seasonNumber, episodeNumber, isLive, player, mediaSourceUrl, cues]);
@@ -248,7 +258,7 @@ export default function PlayerScreen() {
     const duration = player.duration || 0;
     if (!id || isLive || duration <= 0 || lastPosition.current <= 0) return;
     const finished = lastPosition.current / duration >= 0.95;
-    void saveProgress({ id, title: displayTitle, cover: "", detailPath: String(detailPath ?? ""), isSeries: seasonNumber > 0, season: seasonNumber, episode: episodeNumber, position: finished ? duration : lastPosition.current, duration, percent: finished ? 100 : Math.round((lastPosition.current / duration) * 100) });
+    void saveProgress({ id, title: displayTitle, cover: String(cover ?? ""), detailPath: String(detailPath ?? ""), isSeries: seasonNumber > 0, season: seasonNumber, episode: episodeNumber, position: finished ? duration : lastPosition.current, duration, percent: finished ? 100 : Math.round((lastPosition.current / duration) * 100) });
   };
 
   // ---------------------------------------------------------------------------

@@ -96,7 +96,7 @@ function HeroSlide({
   onTrailerEnded: () => void;
   onTrailerError: () => void;
 }) {
-  const backdrops = artworkChain(1080, title.backdrop, detail?.backdrop);
+  const backdrops = artworkChain(1280, title.backdrop, detail?.backdrop);
   const covers = artworkChain(720, title.cover, detail?.cover);
   const [backdropAttempt, setBackdropAttempt] = useState(0);
   const [coverAttempt, setCoverAttempt] = useState(0);
