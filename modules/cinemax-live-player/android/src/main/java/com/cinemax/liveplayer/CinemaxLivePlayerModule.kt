@@ -16,7 +16,9 @@ import androidx.media3.exoplayer.drm.FrameworkMediaDrm
 import androidx.media3.exoplayer.drm.LocalMediaDrmCallback
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
+import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.modules.Module
+import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.modules.ModuleDefinition
 import expo.modules.kotlin.viewevent.EventDispatcher
 import expo.modules.kotlin.views.ExpoView
@@ -38,7 +40,7 @@ import org.json.JSONObject
  * Movies and drama stay on expo-video.
  */
 @UnstableApi
-class CinemaxLivePlayerView(context: Context) : ExpoView(context) {
+class CinemaxLivePlayerView(context: Context, appContext: AppContext) : ExpoView(context, appContext) {
   val onStatusChange by EventDispatcher<Map<String, Any?>>()
 
   private val playerView = PlayerView(context).apply {
