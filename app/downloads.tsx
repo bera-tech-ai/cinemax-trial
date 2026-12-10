@@ -164,8 +164,8 @@ export default function DownloadsScreen() {
           </View>
           <Text style={{ color: CINEMAX.muted, fontSize: 12, marginTop: 4 }}>{item.season > 0 ? `${item.title} · ${episode} · ` : ""}{item.quality}{size > 0 ? ` · ${formatBytes(size)}` : ""} · {item.includeExtras ? "Subtitles included" : "Video only"}</Text>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 5, marginTop: 5 }}>
-            {item.status === "completed" ? <Icon name="check-circle" size={14} color={CINEMAX.green} /> : null}
-            <Text style={{ color: item.status === "completed" ? CINEMAX.green : item.status === "failed" ? CINEMAX.red : CINEMAX.muted, fontSize: 12, fontWeight: "700" }}>{status}</Text>
+            {item.status === "completed" ? <Icon name="check-circle" size={14} color={CINEMAX.white} /> : null}
+            <Text style={{ color: item.status === "completed" ? CINEMAX.white : item.status === "failed" ? CINEMAX.red : CINEMAX.muted, fontSize: 12, fontWeight: "700" }}>{status}</Text>
           </View>
           {item.status !== "completed" ? (
             <View style={{ height: 4, borderRadius: 3, backgroundColor: CINEMAX.border, marginTop: 7, overflow: "hidden" }}>
@@ -182,7 +182,7 @@ export default function DownloadsScreen() {
                 }, item.savedToDevice ? "Already in your Cinemax album on this device." : "Saved to the Cinemax album on your device.")}
                 style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 11, paddingVertical: 6, borderRadius: 14, backgroundColor: CINEMAX.surfaceRaised }}
               >
-                <Icon name={item.savedToDevice ? "check-circle" : "phone-android"} size={14} color={item.savedToDevice ? CINEMAX.green : CINEMAX.white} />
+                <Icon name={item.savedToDevice ? "check-circle" : "phone-android"} size={14} color={item.savedToDevice ? CINEMAX.white : CINEMAX.white} />
                 <Text style={{ color: CINEMAX.white, fontSize: 11, fontWeight: "800" }}>{item.savedToDevice ? "On device" : "Save to device"}</Text>
               </Pressable>
             ) : null}
@@ -232,8 +232,8 @@ export default function DownloadsScreen() {
               {seasons.map((season) => `Season ${season}`).join(" · ")} · {group.records.length} episode{group.records.length === 1 ? "" : "s"}{totalSize > 0 ? ` · ${formatBytes(totalSize)}` : ""}
             </Text>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 5, marginTop: 5 }}>
-              {allDownloaded ? <Icon name="check-circle" size={13} color={CINEMAX.green} /> : null}
-              <Text style={{ color: allDownloaded ? CINEMAX.green : CINEMAX.muted, fontSize: 11, fontWeight: "800" }}>
+              {allDownloaded ? <Icon name="check-circle" size={13} color={CINEMAX.white} /> : null}
+              <Text style={{ color: allDownloaded ? CINEMAX.white : CINEMAX.muted, fontSize: 11, fontWeight: "800" }}>
                 {downloaded} of {group.records.length} downloaded{allDownloaded ? "" : ` · ${group.records.length - downloaded} remaining`}
               </Text>
             </View>

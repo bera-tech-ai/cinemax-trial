@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import { ScrollView, View } from "react-native";
 import { ScaledText as Text } from "@/components/scaled-text";
 
-import { AppHeader, CINEMAX, CategoryTile, Chip, PosterRail, ScreenShell, SectionHeader, SkeletonRows } from "@/components/cinemax";
+import { AppHeader, CINEMAX, CategoryTile, Chip, PosterRail, ScreenShell, SectionHeader, SkeletonRows , ErrorState } from "@/components/cinemax";
 import { titleToPoster } from "@/lib/moviebox";
 import { useMovieHome, useMovieTrending } from "@/lib/moviebox-client";
 import type { MovieTitle } from "@shared/moviebox";
@@ -61,7 +61,7 @@ export default function ExploreScreen() {
         </ScrollView>
         <SectionHeader title={activeLabel} action="See all" onPress={openMovies} />
         {railLoading ? <SkeletonRows count={3} /> : null}
-        {!railLoading && railError ? <Text style={{ color: CINEMAX.muted, fontSize: 12, paddingHorizontal: 16, lineHeight: 18 }}>Cinemax could not load this list right now. Pull back later or check your connection.</Text> : null}
+        {!railLoading && railError ? <ErrorState title="List unavailable" detail="Check your connection and try again." onRetry={() => { void home.refetch(); void trending.refetch(); }} /> : null}
         {!railLoading && !railError && railTitles.length ? (
           <PosterRail items={railTitles.map(titleToPoster)} onPress={(item) => openTitle(item.id)} />
         ) : null}

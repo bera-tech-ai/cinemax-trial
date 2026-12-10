@@ -97,7 +97,7 @@ export default function NotificationsScreen() {
               <Text style={{ color: CINEMAX.white, fontSize: 14, fontWeight: "800" }}>{row.title}</Text>
               <Text style={{ color: CINEMAX.muted, fontSize: 11, marginTop: 4 }}>{row.subtitle}</Text>
             </View>
-            <View style={{ width: 42, height: 24, borderRadius: 14, backgroundColor: settings[row.key] ? CINEMAX.red : CINEMAX.border, padding: 3, alignItems: settings[row.key] ? "flex-end" : "flex-start" }}><View style={{ width: 18, height: 18, borderRadius: 9, backgroundColor: CINEMAX.white }} /></View>
+            <View style={{ width: 42, height: 24, borderRadius: 14, backgroundColor: settings[row.key] ? "#FFFFFF" : CINEMAX.border, padding: 3, alignItems: settings[row.key] ? "flex-end" : "flex-start" }}><View style={{ width: 18, height: 18, borderRadius: 9, backgroundColor: settings[row.key] ? "#000000" : CINEMAX.muted }} /></View>
           </Pressable>
         ))}
         <View style={{ marginTop: 4, padding: 14, borderRadius: 15, backgroundColor: CINEMAX.surface }}>
