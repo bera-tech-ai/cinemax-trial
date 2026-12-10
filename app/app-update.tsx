@@ -3,7 +3,7 @@ import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-nati
 import * as FileSystem from "expo-file-system/legacy";
 import * as IntentLauncher from "expo-intent-launcher";
 
-import { AppHeader, CINEMAX, ScreenShell } from "@/components/cinemax";
+import { AppHeader, CINEMAX, LogoMark, ScreenShell, Wordmark } from "@/components/cinemax";
 import { CURRENT_APP_VERSION } from "@/lib/app-version";
 
 /**
@@ -91,10 +91,8 @@ export default function AppUpdateScreen() {
       <AppHeader title="App Update" showBack />
       <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 30 }}>
         <View style={{ alignItems: "center", paddingVertical: 28 }}>
-          <View style={{ width: 88, height: 88, borderRadius: 30, backgroundColor: CINEMAX.red, alignItems: "center", justifyContent: "center" }}>
-            <Text style={{ color: CINEMAX.onAccent, fontSize: 42, fontWeight: "900" }}>▶</Text>
-          </View>
-          <Text style={{ color: CINEMAX.white, fontSize: 25, fontStyle: "italic", fontWeight: "900", marginTop: 20 }}>CINEMAX</Text>
+          <LogoMark size={104} />
+          <View style={{ marginTop: 18 }}><Wordmark size={30} /></View>
           <Text style={{ color: CINEMAX.muted, fontSize: 13, marginTop: 7 }}>Installed version {CURRENT_APP_VERSION}</Text>
 
           {phase.kind === "checking" ? <ActivityIndicator color={CINEMAX.red} style={{ marginTop: 24 }} /> : null}

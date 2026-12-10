@@ -12,6 +12,7 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import Svg, { Path } from "react-native-svg";
 import { getActiveProfile, subscribeProfile, type Profile } from "@/lib/profiles";
 
 export const CINEMAX = {
@@ -46,12 +47,28 @@ export function Icon({ name, size = 22, color = CINEMAX.white }: { name: IconNam
   return <MaterialIcons name={name} size={size} color={color} />;
 }
 
-export function Wordmark({ compact = false }: { compact?: boolean }) {
+/** Wordmark Crescent (logo option 4): red crescent C + white "inemax",
+ *  the dot of the i replaced by a small red play triangle. */
+export function Wordmark({ compact = false, size }: { compact?: boolean; size?: number }) {
+  const fontSize = size ?? (compact ? 16 : 22);
+  const crescent = fontSize * 1.18;
   return (
-    <View style={styles.wordmarkRow}>
-      <Text style={[styles.wordmark, compact && styles.wordmarkCompact, { color: CINEMAX.white }]}><Text style={{ color: CINEMAX.red }}>C</Text>inemax</Text>
+    <View style={{ flexDirection: "row", alignItems: "center" }}>
+      <Svg width={crescent * 0.78} height={crescent} viewBox="0 0 78 100">
+        <Path d="M74 8 A46 46 0 1 0 74 92 A37 37 0 1 1 74 8 Z" fill={CINEMAX.red} />
+      </Svg>
+      <View>
+        <Svg width={fontSize * 0.34} height={fontSize * 0.34} viewBox="0 0 10 10" style={{ position: "absolute", top: -fontSize * 0.06, left: fontSize * 0.02 }}>
+          <Path d="M1 1 L9 5 L1 9 Z" fill={CINEMAX.red} />
+        </Svg>
+        <Text style={{ color: CINEMAX.white, fontSize, fontWeight: "900", letterSpacing: -0.5, lineHeight: fontSize * 1.18 }}>inemax</Text>
+      </View>
     </View>
   );
+}
+
+export function LogoMark({ size = 64 }: { size?: number }) {
+  return <ExpoImage source={require("@/assets/images/logo-film-c.png")} style={{ width: size, height: size }} contentFit="contain" />;
 }
 
 export function ScreenShell({ children, edges = ["top"] }: PropsWithChildren<{ edges?: ("top" | "right" | "bottom" | "left")[] }>) {

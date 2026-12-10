@@ -23,6 +23,7 @@ import { configureNotifications } from "@/lib/notifications";
 import { initPushNotifications } from "@/lib/push-notifications";
 import { getResolvedTheme, initTheme, subscribeTheme } from "@/lib/theme";
 import { UpdatePopup } from "@/components/update-popup";
+import { IntroAnimation } from "@/components/intro-animation";
 import { dataSaverActive, getPrefs } from "@/lib/prefs";
 import { getActiveProfile } from "@/lib/profiles";
 
@@ -129,6 +130,7 @@ export default function RootLayout() {
           </Stack>
           <StatusBar style={resolvedTheme === "light" ? "dark" : "light"} />
           <UpdatePopup />
+          <IntroAnimation />
         </QueryClientProvider>
       </trpc.Provider>
     </GestureHandlerRootView>
