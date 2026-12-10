@@ -1,17 +1,56 @@
-import { Href, useRouter } from "expo-router";
-import * as Linking from "expo-linking";
-import { ActivityIndicator, Image, Pressable, ScrollView, Text, View } from "react-native";
+import { useEffect, useState } from "react";
+import { ScrollView, View } from "react-native";
+import { ScaledText as Text } from "@/components/scaled-text";
 
-import { AppHeader, CINEMAX, EmptyState, Icon, ScreenShell, SectionHeader, posterImages } from "@/components/cinemax";
-import { trpc } from "@/lib/trpc";
+import { AppHeader, Chip, CINEMAX, DESIGN, EmptyState, ErrorState, LiveBadge, ScreenShell, SectionHeader, SkeletonRows } from "@/components/cinemax";
+import { ChannelTile, useLiveChannels } from "@/components/live-ui";
+import { getActiveProfile, subscribeProfile } from "@/lib/profiles";
 
 export default function LiveTvScreen() {
-  const router = useRouter();
-  const query = trpc.liveTv.channels.useQuery(undefined, { staleTime: 15 * 60 * 1000 });
-  const channels = query.data?.channels ?? [];
-  const openChannel = (channel: (typeof channels)[number]) => {
-    if (channel.kind === "youtube") { void Linking.openURL(channel.url); return; }
-    router.push({ pathname: "/player", params: { url: channel.url, title: channel.name, live: "1" } });
-  };
-  return <ScreenShell><AppHeader title="Live TV" showBack action="search" /><ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 30 }}><View style={{ marginHorizontal: 16, marginTop: 8, borderRadius: 22, padding: 18, backgroundColor: CINEMAX.surface }}><View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}><View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: CINEMAX.red }} /><Text style={{ color: CINEMAX.red, fontSize: 11, fontWeight: "900", letterSpacing: 1 }}>LIVE TV</Text></View><Text style={{ color: CINEMAX.white, fontSize: 24, fontWeight: "900", marginTop: 8 }}>Kenyan channels, live.</Text><Text style={{ color: CINEMAX.muted, fontSize: 12, lineHeight: 18, marginTop: 5 }}>The same HLS and YouTube sources used by the original Movie Room Android app.</Text></View><SectionHeader title="Channels" action={`${channels.length || ""} available`} />{query.isLoading ? <View style={{ paddingHorizontal: 16, gap: 12 }}>{[0,1,2,3].map((i) => <View key={i} style={{ height: 88, borderRadius: 18, backgroundColor: CINEMAX.surface }} />)}</View> : null}{query.isError ? <Text style={{ color: "#FFB8BA", textAlign: "center", margin: 18 }}>Live TV channels are temporarily unavailable.</Text> : null}{channels.map((channel, index) => <Pressable key={channel.id} onPress={() => openChannel(channel)} style={({ pressed }) => [{ marginHorizontal: 16, marginBottom: 12, padding: 12, borderRadius: 18, backgroundColor: CINEMAX.surface, flexDirection: "row", alignItems: "center", gap: 12 }, pressed && { opacity: 0.72 }]}><View style={{ width: 78, height: 64, borderRadius: 14, backgroundColor: CINEMAX.surfaceRaised, alignItems: "center", justifyContent: "center" }}><Text style={{ color: CINEMAX.white, fontSize: 20, fontWeight: "900" }}>{channel.name.slice(0, 1).toUpperCase()}</Text><View style={{ flexDirection: "row", alignItems: "center", gap: 4, marginTop: 4 }}><View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: CINEMAX.red }} /><Text style={{ color: CINEMAX.red, fontSize: 9, fontWeight: "900", letterSpacing: 0.8 }}>LIVE</Text></View></View><View style={{ flex: 1 }}><Text style={{ color: CINEMAX.white, fontSize: 15, fontWeight: "800" }}>{channel.name}</Text><Text style={{ color: CINEMAX.muted, fontSize: 12, marginTop: 5 }}>{channel.kind === "youtube" ? "YouTube live" : "HLS live stream"}</Text></View><Icon name={channel.kind === "youtube" ? "open-in-new" : "play-circle-filled"} size={24} color="#FFFFFF" /></Pressable>)}{!query.isLoading && !channels.length && !query.isError ? <EmptyState icon="live-tv" title="No channels available" detail="The provider did not return any live channels." /> : null}<View style={{ paddingHorizontal: 16, marginTop: 8 }}><Pressable onPress={() => router.push("/live" as Href)}><Text style={{ color: CINEMAX.red, fontWeight: "800" }}>Back to Live</Text></Pressable></View></ScrollView></ScreenShell>;
+  const [kids, setKids] = useState(false);
+  const [category, setCategory] = useState("All");
+  const live = useLiveChannels();
+  useEffect(() => {
+    let active = true;
+    void getActiveProfile().then((profile) => { if (active) setKids(profile.kids); });
+    const off = subscribeProfile((profile) => setKids(profile.kids));
+    return () => { active = false; off(); };
+  }, []);
+
+  const channels = live.channels.filter((channel) => !kids || channel.category === "Kids" || channel.category === "Family");
+  const categories = ["All", ...new Set(channels.map((channel) => channel.category))];
+  const shown = category === "All" ? channels : channels.filter((channel) => channel.category === category);
+
+  return (
+    <ScreenShell>
+      <AppHeader title="Live TV" showBack action="search" />
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 34 }}>
+        <View style={{ marginHorizontal: DESIGN.edge, marginTop: 8, borderRadius: DESIGN.radiusHero, padding: 18, backgroundColor: CINEMAX.surface }}>
+          <LiveBadge label="LIVE TV" />
+          <Text style={{ color: CINEMAX.white, fontSize: 24, fontWeight: "900", marginTop: 12 }}>Kenyan channels, live.</Text>
+          <Text style={{ color: CINEMAX.muted, fontSize: 13, lineHeight: 19, marginTop: 5 }}>
+            {live.isLoading ? "Checking which channels are on air…" : `${channels.length} channel${channels.length === 1 ? "" : "s"} on air right now. Channels that stop answering are hidden automatically.`}
+          </Text>
+        </View>
+
+        {live.isLoading ? <SkeletonRows count={4} /> : live.isError ? (
+          <ErrorState title="Live TV is unavailable" detail="Check your connection and try again." onRetry={() => void live.refetch()} />
+        ) : !channels.length ? (
+          <EmptyState icon="live-tv" title="No channels on air" detail="No live channel is answering right now. Try again in a few minutes." />
+        ) : (
+          <>
+            <SectionHeader title="Channels" action="" />
+            {categories.length > 2 ? (
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: DESIGN.edge, gap: 8, paddingBottom: 12 }}>
+                {categories.map((item) => <Chip key={item} label={item} active={category === item} onPress={() => setCategory(item)} />)}
+              </ScrollView>
+            ) : null}
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12, paddingHorizontal: DESIGN.edge }}>
+              {shown.map((channel) => <ChannelTile key={channel.id} channel={channel} width="48%" />)}
+            </View>
+          </>
+        )}
+      </ScrollView>
+    </ScreenShell>
+  );
 }

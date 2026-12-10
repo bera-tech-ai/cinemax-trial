@@ -1,8 +1,9 @@
 import { Href, useRouter } from "expo-router";
 import { useMemo, useState } from "react";
-import { ActivityIndicator, ScrollView, Text, View } from "react-native";
+import { ScrollView, View } from "react-native";
+import { ScaledText as Text } from "@/components/scaled-text";
 
-import { AppHeader, CINEMAX, CategoryTile, Chip, PosterRail, ScreenShell, SectionHeader } from "@/components/cinemax";
+import { AppHeader, CINEMAX, CategoryTile, Chip, PosterRail, ScreenShell, SectionHeader, SkeletonRows } from "@/components/cinemax";
 import { titleToPoster } from "@/lib/moviebox";
 import { useMovieHome, useMovieTrending } from "@/lib/moviebox-client";
 import type { MovieTitle } from "@shared/moviebox";
@@ -59,7 +60,7 @@ export default function ExploreScreen() {
           ))}
         </ScrollView>
         <SectionHeader title={activeLabel} action="See all" onPress={openMovies} />
-        {railLoading ? <ActivityIndicator color={CINEMAX.red} style={{ marginVertical: 24 }} /> : null}
+        {railLoading ? <SkeletonRows count={3} /> : null}
         {!railLoading && railError ? <Text style={{ color: CINEMAX.muted, fontSize: 12, paddingHorizontal: 16, lineHeight: 18 }}>Cinemax could not load this list right now. Pull back later or check your connection.</Text> : null}
         {!railLoading && !railError && railTitles.length ? (
           <PosterRail items={railTitles.map(titleToPoster)} onPress={(item) => openTitle(item.id)} />
@@ -67,24 +68,24 @@ export default function ExploreScreen() {
         {!railLoading && !railError && !railTitles.length ? <Text style={{ color: CINEMAX.muted, fontSize: 12, paddingHorizontal: 16 }}>No titles to show here yet.</Text> : null}
         <SectionHeader title="More ways to watch" action="" />
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12, paddingHorizontal: 16 }}>
-          <CategoryTile label="Shorts" icon="smart-display" color="#FF6B35" onPress={() => router.push("/shorts" as Href)} />
-          <CategoryTile label="Categories" icon="grid-view" color="#1677FF" onPress={() => router.push("/categories" as Href)} />
+          <CategoryTile label="Shorts" icon="smart-display" onPress={() => router.push("/shorts" as Href)} />
+          <CategoryTile label="Categories" icon="grid-view" onPress={() => router.push("/categories" as Href)} />
         </View>
         <SectionHeader title="Genres" action="See all" onPress={openMovies} />
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12, paddingHorizontal: 16 }}>
           <CategoryTile label="Action" icon="local-fire-department" onPress={() => openGenre("Action")} />
-          <CategoryTile label="Comedy" icon="sentiment-very-satisfied" color="#8F3DFF" onPress={() => openGenre("Comedy")} />
-          <CategoryTile label="Drama" icon="theater-comedy" color="#1677FF" onPress={() => openGenre("Drama")} />
-          <CategoryTile label="Horror" icon="visibility-off" color="#DD237B" onPress={() => openGenre("Horror")} />
-          <CategoryTile label="Sci-fi" icon="auto-awesome" color="#00A884" onPress={() => openGenre("Sci-Fi")} />
-          <CategoryTile label="Thriller" icon="bolt" color="#D99116" onPress={() => openGenre("Thriller")} />
-          <CategoryTile label="Anime" icon="animation" color="#FF6B35" onPress={() => openGenre("Anime")} />
-          <CategoryTile label="Animation" icon="movie" color="#E91E63" onPress={() => openGenre("Animation")} />
-          <CategoryTile label="Mystery" icon="help-outline" color="#795548" onPress={() => openGenre("Mystery")} />
-          <CategoryTile label="Romance" icon="favorite" color="#EC407A" onPress={() => openGenre("Romance")} />
-          <CategoryTile label="Crime" icon="gavel" color="#607D8B" onPress={() => openGenre("Crime")} />
-          <CategoryTile label="Adventure" icon="explore" color="#4CAF50" onPress={() => openGenre("Adventure")} />
-          <CategoryTile label="Fantasy" icon="auto-awesome" color="#673AB7" onPress={() => openGenre("Fantasy")} />
+          <CategoryTile label="Comedy" icon="sentiment-very-satisfied" onPress={() => openGenre("Comedy")} />
+          <CategoryTile label="Drama" icon="theater-comedy" onPress={() => openGenre("Drama")} />
+          <CategoryTile label="Horror" icon="visibility-off" onPress={() => openGenre("Horror")} />
+          <CategoryTile label="Sci-fi" icon="auto-awesome" onPress={() => openGenre("Sci-Fi")} />
+          <CategoryTile label="Thriller" icon="bolt" onPress={() => openGenre("Thriller")} />
+          <CategoryTile label="Anime" icon="animation" onPress={() => openGenre("Anime")} />
+          <CategoryTile label="Animation" icon="movie" onPress={() => openGenre("Animation")} />
+          <CategoryTile label="Mystery" icon="help-outline" onPress={() => openGenre("Mystery")} />
+          <CategoryTile label="Romance" icon="favorite" onPress={() => openGenre("Romance")} />
+          <CategoryTile label="Crime" icon="gavel" onPress={() => openGenre("Crime")} />
+          <CategoryTile label="Adventure" icon="explore" onPress={() => openGenre("Adventure")} />
+          <CategoryTile label="Fantasy" icon="auto-awesome" onPress={() => openGenre("Fantasy")} />
         </View>
         <SectionHeader title="TV Shows" action="Browse" onPress={() => router.push("/tv-shows" as Href)} />
         {allTitles.filter((title) => title.isSeries).length ? (

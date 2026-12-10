@@ -1,8 +1,9 @@
 import { useRouter } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { Pressable, ScrollView, TextInput, View } from "react-native";
+import { ScaledText as Text } from "@/components/scaled-text";
 
-import { AppHeader, Chip, CINEMAX, EmptyState, Icon, ScreenShell } from "@/components/cinemax";
+import { AppHeader, Chip, CINEMAX, EmptyState, Icon, ScreenShell , SkeletonRows, ErrorState } from "@/components/cinemax";
 import type { SportEvent } from "@shared/live";
 import { trpc } from "@/lib/trpc";
 
@@ -78,11 +79,11 @@ export default function SportStreamScreen() {
             <Chip key={key} label={label} active={status === key} onPress={() => setStatus(key)} />
           ))}
         </ScrollView>
-        {query.isLoading ? <ActivityIndicator color={CINEMAX.red} style={{ marginTop: 26 }} /> : null}
-        {query.isError ? <Text style={{ color: "#FFB8BA", textAlign: "center", margin: 18 }}>The stream list is temporarily unavailable.</Text> : null}
+        {query.isLoading ? <SkeletonRows count={3} /> : null}
+        {query.isError ? <ErrorState title="Streams unavailable" detail="Check your connection and try again." onRetry={() => void query.refetch()} /> : null}
         <View style={{ marginTop: 16 }}>
           {filtered.map((event) => (
-            <Pressable key={event.id} onPress={() => openEvent(event)} style={({ pressed }) => [{ marginHorizontal: 16, marginBottom: 12, borderRadius: 18, overflow: "hidden", backgroundColor: CINEMAX.surface, borderWidth: event.live ? 1 : 0, borderColor: CINEMAX.red }, pressed && { opacity: 0.75 }]}>
+            <Pressable key={event.id} onPress={() => openEvent(event)} style={({ pressed }) => [{ marginHorizontal: 16, marginBottom: 12, borderRadius: 16, overflow: "hidden", backgroundColor: CINEMAX.surface, borderWidth: event.live ? 1 : 0, borderColor: CINEMAX.red }, pressed && { opacity: 0.75 }]}>
               <View style={{ flexDirection: "row", alignItems: "center", backgroundColor: "rgba(0,0,0,0.35)", paddingHorizontal: 14, paddingVertical: 8 }}>
                 <Text style={{ color: CINEMAX.white, fontSize: 10, fontWeight: "900", letterSpacing: 1, flex: 1 }}>{event.category.toUpperCase()}</Text>
                 <Icon name="sensors" size={17} color={event.live ? CINEMAX.red : CINEMAX.muted} />
@@ -101,13 +102,13 @@ export default function SportStreamScreen() {
                 </View>
                 <View style={{ flexDirection: "row", alignItems: "center", marginTop: 12 }}>
                   <Text style={{ color: CINEMAX.muted, fontSize: 11, flex: 1 }}>{event.streamCount > 0 ? `${event.streamCount} stream${event.streamCount === 1 ? "" : "s"}` : "Choose stream"}</Text>
-                  <Text style={{ color: CINEMAX.red, fontSize: 12, fontWeight: "900" }}>Watch ›</Text>
+                  <Text style={{ color: CINEMAX.white, fontSize: 12, fontWeight: "800" }}>Watch ›</Text>
                 </View>
               </View>
             </Pressable>
           ))}
         </View>
-        {!query.isLoading && !filtered.length ? <EmptyState icon="sports-soccer" title="No events found" detail="No streams match this filter right now. Try another category or check back closer to kick-off." /> : null}
+        {!query.isLoading && !query.isError && !filtered.length ? <EmptyState icon="sports-soccer" title="No events found" detail="No streams match this filter right now. Try another category or check back closer to kick-off." /> : null}
       </ScrollView>
     </ScreenShell>
   );

@@ -1,8 +1,9 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Image, Pressable, ScrollView, Text, View } from "react-native";
+import { Image, Pressable, ScrollView, View } from "react-native";
+import { ScaledText as Text } from "@/components/scaled-text";
 
-import { AppHeader, CINEMAX, Icon, PosterCard, ScreenShell, SectionHeader } from "@/components/cinemax";
+import { AppHeader, CINEMAX, Icon, PosterCard, ScreenShell, SectionHeader , SkeletonRows , ErrorState, EmptyState } from "@/components/cinemax";
 import { useActorPage } from "@/lib/moviebox-client";
 import type { MovieTitle } from "@shared/moviebox";
 
@@ -38,18 +39,19 @@ export default function ActorScreen() {
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 30 }}>
         <View style={{ alignItems: "center", paddingHorizontal: 20, marginTop: 14 }}>
           {(profile?.avatar || params.avatar) ? (
-            <Image source={{ uri: profile?.avatar || String(params.avatar) }} style={{ width: 118, height: 118, borderRadius: 59, backgroundColor: CINEMAX.surfaceRaised, borderWidth: 2, borderColor: CINEMAX.red }} />
+            <Image source={{ uri: profile?.avatar || String(params.avatar) }} style={{ width: 118, height: 118, borderRadius: 59, backgroundColor: CINEMAX.surfaceRaised, borderWidth: 2, borderColor: CINEMAX.border }} />
           ) : (
             <View style={{ width: 118, height: 118, borderRadius: 59, backgroundColor: CINEMAX.surfaceRaised, alignItems: "center", justifyContent: "center" }}><Icon name="person" size={52} color={CINEMAX.muted} /></View>
           )}
           <Text style={{ color: CINEMAX.white, fontSize: 24, fontWeight: "900", textAlign: "center", marginTop: 14 }}>{profile?.name || String(params.name ?? "")}</Text>
-          {profile?.types.length ? <Text style={{ color: CINEMAX.red, fontSize: 12, fontWeight: "800", marginTop: 5 }}>{profile.types.join(" · ")}</Text> : null}
+          {profile?.types.length ? <Text style={{ color: CINEMAX.muted, fontSize: 12, fontWeight: "700", marginTop: 5 }}>{profile.types.join(" · ")}</Text> : null}
           {profile?.birthDate ? <Text style={{ color: CINEMAX.muted, fontSize: 12, marginTop: 5 }}>Born {profile.birthDate}</Text> : null}
           {profile?.description ? <Text style={{ color: CINEMAX.muted, fontSize: 13, lineHeight: 20, textAlign: "center", marginTop: 12 }}>{profile.description}</Text> : null}
-          {query.isLoading && page === 1 ? <ActivityIndicator color={CINEMAX.red} style={{ marginTop: 18 }} /> : null}
-          {query.isError && page === 1 ? <Text style={{ color: "#FFB8BA", marginTop: 16, textAlign: "center" }}>This actor page could not be loaded right now.</Text> : null}
+          {query.isLoading && page === 1 ? <SkeletonRows count={3} /> : null}
+          {query.isError && page === 1 ? <ErrorState title="Actor unavailable" detail="Check your connection and try again." onRetry={() => void query.refetch()} /> : null}
         </View>
 
+        {!query.isLoading && !query.isError && !titles.length ? <EmptyState icon="movie" title="No titles yet" detail="No filmography was returned for this person." /> : null}
         {titles.length ? (
           <>
             <SectionHeader title="Filmography" action={data?.titlesTotal ? `${data.titlesTotal} titles` : `${titles.length} titles`} />

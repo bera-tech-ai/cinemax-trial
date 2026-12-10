@@ -2,15 +2,8 @@ import MaterialIcons from "@expo/vector-icons/MaterialIcons";
 import { Image as ExpoImage } from "expo-image";
 import { Href, useRouter } from "expo-router";
 import { PropsWithChildren, useEffect, useState } from "react";
-import {
-  FlatList,
-  ImageSourcePropType,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { FlatList, ImageSourcePropType, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { ScaledText as Text } from "@/components/scaled-text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import Svg, { Path } from "react-native-svg";
 import { getActiveProfile, subscribeProfile, type Profile } from "@/lib/profiles";
@@ -31,14 +24,22 @@ export const CINEMAX = {
   onAccent: "#FFFFFF",
 };
 
-export const posterImages = [
-  "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?auto=format&fit=crop&w=700&q=85",
-  "https://images.unsplash.com/photo-1485846234645-a62644f84728?auto=format&fit=crop&w=700&q=85",
-  "https://images.unsplash.com/photo-1536440136628-849c177e76a1?auto=format&fit=crop&w=700&q=85",
-  "https://images.unsplash.com/photo-1517604931442-7e0c8ed2963c?auto=format&fit=crop&w=700&q=85",
-  "https://images.unsplash.com/photo-1500534623283-312aade485b7?auto=format&fit=crop&w=700&q=85",
-  "https://images.unsplash.com/photo-1543536448-d209d2d13a1c?auto=format&fit=crop&w=700&q=85",
-];
+/** One design system for the whole app. Every screen uses these tokens:
+ *  spacing 16 screen edge / 12 gaps, radius 10 poster / 16 card / 22 hero,
+ *  white primary buttons, dark secondary, red only for live/progress/accent. */
+export const DESIGN = {
+  edge: 16,
+  gap: 12,
+  radiusPoster: 10,
+  radiusCard: 16,
+  radiusHero: 22,
+  radiusPill: 999,
+  title: 20,
+  section: 18,
+  body: 14,
+  caption: 12,
+  micro: 11,
+} as const;
 
 export type IconName = React.ComponentProps<typeof MaterialIcons>["name"];
 export type PosterItem = { id?: string; title: string; meta?: string; image: string; fallbackImage?: string; progress?: number };
@@ -208,7 +209,7 @@ export function Hero({ title, subtitle, image, fallbackImage, cta = "Watch now",
   useEffect(() => { setAttempt(0); }, [image, fallbackImage]);
   const uri = candidates[attempt] ?? "";
   return (
-    <View style={[styles.hero, { backgroundColor: "#1A0507" }]}>
+    <View style={[styles.hero, { backgroundColor: CINEMAX.surface }]}>
       {uri ? <ExpoImage source={{ uri }} style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }} contentFit="cover" cachePolicy="memory-disk" transition={200} priority="high" onError={() => setAttempt((value) => value + 1)} /> : null}
       <View pointerEvents="none" style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: "62%", backgroundColor: "rgba(0,0,0,0.45)" }} />
       <View style={styles.heroContent}>
@@ -224,10 +225,10 @@ export function Hero({ title, subtitle, image, fallbackImage, cta = "Watch now",
   );
 }
 
-export function CategoryTile({ label, icon, color = CINEMAX.red, onPress }: { label: string; icon: IconName; color?: string; onPress?: () => void }) {
+export function CategoryTile({ label, icon, onPress }: { label: string; icon: IconName; color?: string; onPress?: () => void }) {
   return (
     <Pressable onPress={onPress} style={({ pressed }) => [styles.categoryTile, pressed && styles.pressed]}>
-      <View style={[styles.categoryIcon, { backgroundColor: color }]}><Icon name={icon} size={20} color={CINEMAX.onAccent} /></View>
+      <View style={[styles.categoryIcon, { backgroundColor: CINEMAX.surfaceRaised }]}><Icon name={icon} size={20} color={CINEMAX.white} /></View>
       <Text style={[styles.categoryLabel, { color: CINEMAX.white }]}>{label}</Text>
     </Pressable>
   );
@@ -236,7 +237,7 @@ export function CategoryTile({ label, icon, color = CINEMAX.red, onPress }: { la
 export function ListRow({ title, subtitle, icon, onPress, danger = false }: { title: string; subtitle?: string; icon: IconName; onPress?: () => void; danger?: boolean }) {
   return (
     <Pressable onPress={onPress} style={({ pressed }) => [styles.listRow, { backgroundColor: CINEMAX.surface }, pressed && styles.pressed]}>
-      <View style={[styles.listIcon, danger && { backgroundColor: "#3A1113" }]}><Icon name={icon} size={21} color={danger ? CINEMAX.red : CINEMAX.onAccent} /></View>
+      <View style={[styles.listIcon, danger && { backgroundColor: CINEMAX.surfaceRaised }]}><Icon name={icon} size={21} color={danger ? CINEMAX.red : CINEMAX.white} /></View>
       <View style={styles.listCopy}>
         <Text style={[styles.listTitle, { color: CINEMAX.white }]}>{title}</Text>
         {subtitle ? <Text style={[styles.listSubtitle, { color: CINEMAX.muted }]}>{subtitle}</Text> : null}
@@ -249,7 +250,7 @@ export function ListRow({ title, subtitle, icon, onPress, danger = false }: { ti
 export function EmptyState({ title, detail, icon = "movie" }: { title: string; detail: string; icon?: IconName }) {
   return (
     <View style={styles.emptyState}>
-      <View style={styles.emptyIcon}><Icon name={icon} size={32} color={CINEMAX.red} /></View>
+      <View style={styles.emptyIcon}><Icon name={icon} size={32} color={CINEMAX.white} /></View>
       <Text style={[styles.emptyTitle, { color: CINEMAX.white }]}>{title}</Text>
       <Text style={[styles.emptyDetail, { color: CINEMAX.muted }]}>{detail}</Text>
     </View>
@@ -267,10 +268,10 @@ export const styles = StyleSheet.create({
   wordmarkPlay: { width: 22, height: 22, borderRadius: 7, backgroundColor: CINEMAX.red, alignItems: "center", justifyContent: "center" },
   wordmark: { color: CINEMAX.white, fontSize: 22, fontWeight: "900", letterSpacing: -0.5 },
   wordmarkCompact: { fontSize: 16 },
-  hero: { height: 360, marginHorizontal: 12, overflow: "hidden", borderRadius: 24, justifyContent: "flex-end" },
+  hero: { height: 360, marginHorizontal: 12, overflow: "hidden", borderRadius: 22, justifyContent: "flex-end" },
   heroImage: { borderRadius: 24 },
   heroContent: { padding: 20, paddingTop: 90 },
-  heroKicker: { color: CINEMAX.red, fontSize: 10, fontWeight: "800", letterSpacing: 1.4, marginBottom: 6, textShadowColor: "rgba(0,0,0,0.85)", textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 4 },
+  heroKicker: { color: "#F2F2F2", fontSize: 10, fontWeight: "800", letterSpacing: 1.4, marginBottom: 6, textShadowColor: "rgba(0,0,0,0.85)", textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 4 },
   heroTitle: { color: CINEMAX.white, fontSize: 32, fontWeight: "900", letterSpacing: -0.8, textShadowColor: "rgba(0,0,0,0.85)", textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 6 },
   heroSubtitle: { color: "#F2F2F2", fontSize: 13, marginTop: 5, marginBottom: 16, textShadowColor: "rgba(0,0,0,0.85)", textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 4 },
   primaryButton: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: "#FFFFFF", paddingHorizontal: 18, paddingVertical: 11, borderRadius: 22 },
@@ -283,20 +284,20 @@ export const styles = StyleSheet.create({
   posterImage: { borderRadius: 10, backgroundColor: CINEMAX.surface },
   posterTitle: { color: CINEMAX.white, fontSize: 13, lineHeight: 17, fontWeight: "700" },
   posterMeta: { color: CINEMAX.muted, fontSize: 11 },
-  chip: { paddingHorizontal: 15, paddingVertical: 9, borderRadius: 17, backgroundColor: CINEMAX.surfaceRaised },
-  chipActive: { backgroundColor: CINEMAX.red },
+  chip: { paddingHorizontal: 15, paddingVertical: 9, borderRadius: 16, backgroundColor: CINEMAX.surfaceRaised },
+  chipActive: { backgroundColor: CINEMAX.white },
   chipText: { color: CINEMAX.muted, fontSize: 12, fontWeight: "700" },
-  chipTextActive: { color: CINEMAX.white },
+  chipTextActive: { color: CINEMAX.bg },
   categoryTile: { flex: 1, minWidth: 76, alignItems: "center", gap: 8 },
   categoryIcon: { width: 50, height: 50, borderRadius: 16, alignItems: "center", justifyContent: "center" },
   categoryLabel: { color: CINEMAX.white, fontSize: 11, fontWeight: "700", textAlign: "center" },
   listRow: { marginHorizontal: 16, marginBottom: 10, padding: 13, backgroundColor: CINEMAX.surface, borderRadius: 16, flexDirection: "row", alignItems: "center", gap: 12 },
-  listIcon: { width: 42, height: 42, borderRadius: 13, backgroundColor: CINEMAX.red, alignItems: "center", justifyContent: "center" },
+  listIcon: { width: 42, height: 42, borderRadius: 13, backgroundColor: CINEMAX.surfaceRaised, alignItems: "center", justifyContent: "center" },
   listCopy: { flex: 1 },
   listTitle: { color: CINEMAX.white, fontSize: 14, fontWeight: "800" },
   listSubtitle: { color: CINEMAX.muted, fontSize: 11, marginTop: 3 },
   emptyState: { flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 40 },
-  emptyIcon: { width: 72, height: 72, borderRadius: 24, backgroundColor: "#2A0A0C", alignItems: "center", justifyContent: "center", marginBottom: 18 },
+  emptyIcon: { width: 72, height: 72, borderRadius: 24, backgroundColor: CINEMAX.surfaceRaised, alignItems: "center", justifyContent: "center", marginBottom: 18 },
   emptyTitle: { color: CINEMAX.white, fontSize: 20, fontWeight: "800", textAlign: "center" },
   emptyDetail: { color: CINEMAX.muted, fontSize: 13, lineHeight: 20, textAlign: "center", marginTop: 8 },
   pressed: { opacity: 0.72 },
@@ -364,6 +365,64 @@ export function SkeletonGrid() {
           <View style={{ width: "80%", height: 12, borderRadius: 5, backgroundColor: CINEMAX.surfaceRaised }} />
         </View>
       ))}
+    </View>
+  );
+}
+
+/** White primary action — the one button hierarchy used app-wide. */
+export function PrimaryButton({ label, icon, onPress, flex }: { label: string; icon?: IconName; onPress?: () => void; flex?: boolean }) {
+  return (
+    <Pressable onPress={onPress} style={({ pressed }) => [{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, backgroundColor: CINEMAX.white, borderRadius: DESIGN.radiusPill, paddingHorizontal: 20, paddingVertical: 13 }, flex && { flex: 1 }, pressed && styles.pressed]}>
+      {icon ? <Icon name={icon} size={18} color="#000000" /> : null}
+      <Text style={{ color: "#000000", fontSize: 14, fontWeight: "800" }}>{label}</Text>
+    </Pressable>
+  );
+}
+
+/** Dark secondary action. */
+export function SecondaryButton({ label, icon, onPress, flex }: { label: string; icon?: IconName; onPress?: () => void; flex?: boolean }) {
+  return (
+    <Pressable onPress={onPress} style={({ pressed }) => [{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, backgroundColor: CINEMAX.surfaceRaised, borderRadius: DESIGN.radiusPill, paddingHorizontal: 20, paddingVertical: 13 }, flex && { flex: 1 }, pressed && styles.pressed]}>
+      {icon ? <Icon name={icon} size={18} color={CINEMAX.white} /> : null}
+      <Text style={{ color: CINEMAX.white, fontSize: 14, fontWeight: "800" }}>{label}</Text>
+    </Pressable>
+  );
+}
+
+/** Calm inline error with optional retry — replaces ad-hoc pink text. */
+export function ErrorState({ title = "Something went wrong", detail, onRetry }: { title?: string; detail?: string; onRetry?: () => void }) {
+  return (
+    <View style={{ marginHorizontal: DESIGN.edge, marginTop: 16, padding: 18, borderRadius: DESIGN.radiusCard, backgroundColor: CINEMAX.surface, alignItems: "center" }}>
+      <Icon name="cloud-off" size={30} color={CINEMAX.muted} />
+      <Text style={{ color: CINEMAX.white, fontSize: 15, fontWeight: "800", marginTop: 10, textAlign: "center" }}>{title}</Text>
+      {detail ? <Text style={{ color: CINEMAX.muted, fontSize: 12, lineHeight: 18, marginTop: 5, textAlign: "center" }}>{detail}</Text> : null}
+      {onRetry ? <View style={{ marginTop: 14 }}><SecondaryButton label="Try again" icon="refresh" onPress={onRetry} /></View> : null}
+    </View>
+  );
+}
+
+/** Skeleton list rows — the loading pattern for list screens. */
+export function SkeletonRows({ count = 4, height = 76 }: { count?: number; height?: number }) {
+  return (
+    <View style={{ paddingHorizontal: DESIGN.edge, paddingTop: 14, gap: 10 }}>
+      {Array.from({ length: count }, (_, index) => (
+        <View key={index} style={{ height, borderRadius: DESIGN.radiusCard, backgroundColor: CINEMAX.surface, padding: 14, flexDirection: "row", alignItems: "center", gap: 12 }}>
+          <View style={{ width: 48, height: 48, borderRadius: 12, backgroundColor: CINEMAX.surfaceRaised }} />
+          <View style={{ flex: 1, gap: 8 }}>
+            <View style={{ width: "62%", height: 13, borderRadius: 6, backgroundColor: CINEMAX.surfaceRaised }} />
+            <View style={{ width: "38%", height: 11, borderRadius: 5, backgroundColor: CINEMAX.surfaceRaised }} />
+          </View>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+export function LiveBadge({ label = "LIVE" }: { label?: string }) {
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 5, alignSelf: "flex-start", backgroundColor: CINEMAX.red, borderRadius: 6, paddingHorizontal: 7, paddingVertical: 3 }}>
+      <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: "#FFFFFF" }} />
+      <Text style={{ color: "#FFFFFF", fontSize: 10, fontWeight: "900", letterSpacing: 0.8 }}>{label}</Text>
     </View>
   );
 }

@@ -1,6 +1,7 @@
 import { Href, useRouter } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
-import { Alert, Pressable, ScrollView, Share, Text, View } from "react-native";
+import { Alert, Pressable, ScrollView, Share, View } from "react-native";
+import { ScaledText as Text } from "@/components/scaled-text";
 import * as FileSystem from "expo-file-system/legacy";
 import { AppHeader, ChoiceRow, CINEMAX, ListRow, ScreenShell, ToggleRow } from "@/components/cinemax";
 import { CURRENT_APP_VERSION } from "@/lib/app-version";
@@ -81,7 +82,7 @@ export default function SettingsScreen() {
         <ChoiceRow title="Data saver" subtitle="Auto lowers artwork and quality on mobile data, full clarity on Wi-Fi." value={prefs.dataSaver}
           options={[{ label: "Auto", value: "auto" }, { label: "On", value: "on" }, { label: "Off", value: "off" }]}
           onChange={(dataSaver) => patch({ dataSaver })} />
-        <ToggleRow title="Larger text" subtitle="Bigger labels across lists and settings." value={prefs.largerText} onChange={(largerText) => patch({ largerText })} />
+        <ToggleRow title="Larger text" subtitle="Bigger text across the whole app." value={prefs.largerText} onChange={(largerText) => patch({ largerText })} />
         <ListRow title="Appearance Mode" subtitle="Dark theme" icon="dark-mode" onPress={() => router.push("/appearance" as Href)} />
 
         <Section title="ABOUT" />

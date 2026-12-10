@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import * as Notifications from "expo-notifications";
-import { AppState, Linking, Platform, Pressable, ScrollView, Text, View } from "react-native";
+import { AppState, Linking, Platform, Pressable, ScrollView, View } from "react-native";
+import { ScaledText as Text } from "@/components/scaled-text";
 import { AppHeader, CINEMAX, Icon, ScreenShell } from "@/components/cinemax";
 import { getSettings, saveSettings, type AppSettings } from "@/lib/library";
 import { requestNotificationPermission } from "@/lib/notifications";
@@ -91,7 +92,7 @@ export default function NotificationsScreen() {
         <Text style={{ color: CINEMAX.muted, fontSize: 11, fontWeight: "800", letterSpacing: 1.2, marginBottom: 10 }}>ALERTS</Text>
         {rows.map((row) => (
           <Pressable key={row.key} onPress={() => void toggle(row.key)} style={{ padding: 16, borderRadius: 16, backgroundColor: CINEMAX.surface, flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 10 }}>
-            <View style={{ width: 40, height: 40, borderRadius: 13, backgroundColor: "#2A0A0C", alignItems: "center", justifyContent: "center" }}><Icon name={row.icon} size={20} color={CINEMAX.red} /></View>
+            <View style={{ width: 40, height: 40, borderRadius: 13, backgroundColor: CINEMAX.surfaceRaised, alignItems: "center", justifyContent: "center" }}><Icon name={row.icon} size={20} color={CINEMAX.white} /></View>
             <View style={{ flex: 1 }}>
               <Text style={{ color: CINEMAX.white, fontSize: 14, fontWeight: "800" }}>{row.title}</Text>
               <Text style={{ color: CINEMAX.muted, fontSize: 11, marginTop: 4 }}>{row.subtitle}</Text>
@@ -103,10 +104,10 @@ export default function NotificationsScreen() {
           <Text style={{ color: CINEMAX.white, fontSize: 13, fontWeight: "800" }}>Android permission: {permission === "checking" ? "Checking…" : permission === "allowed" ? "Allowed" : "Blocked"}</Text>
           <Text style={{ color: CINEMAX.muted, fontSize: 12, lineHeight: 18, marginTop: 5 }}>Download completion alerts are posted by Android when a transfer finishes. Both this app setting and Android’s Cinemax notification permission must be enabled.</Text>
           <View style={{ flexDirection: "row", gap: 8, marginTop: 12 }}>
-            <Pressable onPress={() => void sendTestNotification()} style={{ flex: 1, paddingVertical: 10, borderRadius: 14, alignItems: "center", backgroundColor: CINEMAX.red }}><Text style={{ color: CINEMAX.onAccent, fontSize: 12, fontWeight: "800" }}>Send test alert</Text></Pressable>
+            <Pressable onPress={() => void sendTestNotification()} style={{ flex: 1, paddingVertical: 10, borderRadius: 14, alignItems: "center", backgroundColor: "#FFFFFF" }}><Text style={{ color: CINEMAX.onAccent, fontSize: 12, fontWeight: "800" }}>Send test alert</Text></Pressable>
             <Pressable onPress={openSystemSettings} style={{ flex: 1, paddingVertical: 10, borderRadius: 14, alignItems: "center", backgroundColor: CINEMAX.surfaceRaised }}><Text style={{ color: CINEMAX.white, fontSize: 12, fontWeight: "800" }}>Open system settings</Text></Pressable>
           </View>
-          {message ? <Text accessibilityLiveRegion="polite" style={{ color: permission === "blocked" ? "#FFB8BA" : CINEMAX.muted, fontSize: 12, lineHeight: 18, marginTop: 10 }}>{message}</Text> : null}
+          {message ? <Text accessibilityLiveRegion="polite" style={{ color: permission === "blocked" ? CINEMAX.muted : CINEMAX.muted, fontSize: 12, lineHeight: 18, marginTop: 10 }}>{message}</Text> : null}
         </View>
       </ScrollView>
     </ScreenShell>

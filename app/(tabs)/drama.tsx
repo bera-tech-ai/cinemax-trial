@@ -2,19 +2,8 @@ import { Image as ExpoImage } from "expo-image";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useVideoPlayer, VideoView } from "expo-video";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  FlatList,
-  Modal,
-  Platform,
-  Pressable,
-  Share,
-  Text,
-  TextInput,
-  useWindowDimensions,
-  View,
-  type ViewToken,
-} from "react-native";
+import { ActivityIndicator, FlatList, Modal, Platform, Pressable, Share, TextInput, useWindowDimensions, View, type ViewToken } from "react-native";
+import { ScaledText as Text } from "@/components/scaled-text";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { CINEMAX, EmptyState, Icon, ScreenShell, Wordmark } from "@/components/cinemax";
@@ -180,7 +169,7 @@ function EpisodePage({ item, height, active, near, focused, liked, saved, onEnde
       {showError && active ? (
         <View style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, alignItems: "center", justifyContent: "center", paddingHorizontal: 36 }}>
           <Text style={{ color: "#FFFFFF", fontSize: 17, fontWeight: "900", textAlign: "center" }}>This episode could not load.</Text>
-          <Pressable onPress={() => { setPlayerError(false); endedRef.current = false; if (item.directVideoUrl) { try { player.replay(); } catch { /* player will retry on status change */ } } else void playback.refetch(); }} style={{ marginTop: 14, paddingHorizontal: 20, paddingVertical: 11, borderRadius: 22, backgroundColor: CINEMAX.red }}>
+          <Pressable onPress={() => { setPlayerError(false); endedRef.current = false; if (item.directVideoUrl) { try { player.replay(); } catch { /* player will retry on status change */ } } else void playback.refetch(); }} style={{ marginTop: 14, paddingHorizontal: 20, paddingVertical: 11, borderRadius: 22, backgroundColor: "#FFFFFF" }}>
             <Text style={{ color: "#FFFFFF", fontWeight: "900" }}>Try again</Text>
           </Pressable>
         </View>
@@ -768,7 +757,7 @@ function DramaFeed() {
           ) : null}
         </View>
         {remoteStatus === "error" && !showingSaved ? (
-          <Text style={{ color: "#FFB8BA", fontSize: 12, paddingHorizontal: 18, marginTop: 2 }}>
+          <Text style={{ color: CINEMAX.muted, fontSize: 12, paddingHorizontal: 18, marginTop: 2 }}>
             Couldn&apos;t search further right now — showing dramas already on this phone.
           </Text>
         ) : null}
@@ -858,7 +847,7 @@ function DramaFeed() {
               <Icon name="bookmark-border" size={44} color={CINEMAX.red} />
               <Text style={{ color: CINEMAX.white, fontSize: 19, fontWeight: "900", marginTop: 14, textAlign: "center" }}>No saved dramas yet</Text>
               <Text style={{ color: CINEMAX.muted, fontSize: 13, lineHeight: 19, marginTop: 8, textAlign: "center" }}>Tap Save on any drama and it will live here in Following.</Text>
-              <Pressable onPress={() => switchMode("for-you")} style={{ marginTop: 18, paddingHorizontal: 22, paddingVertical: 12, borderRadius: 24, backgroundColor: CINEMAX.red }}>
+              <Pressable onPress={() => switchMode("for-you")} style={{ marginTop: 18, paddingHorizontal: 22, paddingVertical: 12, borderRadius: 24, backgroundColor: "#FFFFFF" }}>
                 <Text style={{ color: "#FFFFFF", fontWeight: "900" }}>Watch For You</Text>
               </Pressable>
             </>
@@ -866,7 +855,7 @@ function DramaFeed() {
             <>
               <Text style={{ color: CINEMAX.white, fontSize: 19, fontWeight: "900", textAlign: "center" }}>Short dramas are unavailable right now.</Text>
               <Text style={{ color: CINEMAX.muted, fontSize: 13, lineHeight: 19, marginTop: 8, textAlign: "center" }}>Check your connection and try again.</Text>
-              <Pressable onPress={() => { void homeQuery.refetch(); phoneStateRef.current = null; void loadPhoneBatch(true); }} style={{ marginTop: 18, paddingHorizontal: 22, paddingVertical: 12, borderRadius: 24, backgroundColor: CINEMAX.red }}>
+              <Pressable onPress={() => { void homeQuery.refetch(); phoneStateRef.current = null; void loadPhoneBatch(true); }} style={{ marginTop: 18, paddingHorizontal: 22, paddingVertical: 12, borderRadius: 24, backgroundColor: "#FFFFFF" }}>
                 <Text style={{ color: "#FFFFFF", fontWeight: "900" }}>Try again</Text>
               </Pressable>
             </>

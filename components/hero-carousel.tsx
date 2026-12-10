@@ -2,7 +2,8 @@ import { Image as ExpoImage } from "expo-image";
 import { useFocusEffect } from "expo-router";
 import { useVideoPlayer, VideoView } from "expo-video";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { FlatList, Platform, Pressable, Text, View, useWindowDimensions, type ViewToken } from "react-native";
+import { FlatList, Platform, Pressable, View, useWindowDimensions, type ViewToken } from "react-native";
+import { ScaledText as Text } from "@/components/scaled-text";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 
 import { CINEMAX, Icon } from "@/components/cinemax";
@@ -106,7 +107,7 @@ function HeroSlide({
   const subtitle = [title.year, genre, title.rating ? `★ ${title.rating}` : ""].filter(Boolean).join(" · ");
 
   return (
-    <View style={{ width, height: HERO_HEIGHT, backgroundColor: "#1A0507", overflow: "hidden" }}>
+    <View style={{ width, height: HERO_HEIGHT, backgroundColor: CINEMAX.surface, overflow: "hidden" }}>
       {backdrop ? (
         <ExpoImage
           source={{ uri: backdrop }}
@@ -163,7 +164,7 @@ function HeroSlide({
       </Svg>
 
       <View style={{ position: "absolute", left: 20, right: 20, bottom: 34 }}>
-        <Text style={{ color: CINEMAX.red, fontSize: 10, fontWeight: "800", letterSpacing: 1.4, marginBottom: 6, textShadowColor: "rgba(0,0,0,0.85)", textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 4 }}>
+        <Text style={{ color: "#F2F2F2", fontSize: 10, fontWeight: "800", letterSpacing: 1.4, marginBottom: 6, textShadowColor: "rgba(0,0,0,0.85)", textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 4 }}>
           FEATURED TONIGHT
         </Text>
         <Pressable onPress={onPress} hitSlop={6}>
@@ -182,7 +183,7 @@ function HeroSlide({
         <Pressable
           onPress={onPress}
           style={({ pressed }) => [
-            { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: CINEMAX.red, paddingHorizontal: 18, paddingVertical: 11, borderRadius: 22, marginTop: 14 },
+            { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: "#FFFFFF", paddingHorizontal: 18, paddingVertical: 11, borderRadius: 22, marginTop: 14 },
             pressed && { opacity: 0.72 },
           ]}
         >
@@ -294,16 +295,17 @@ export function HeroCarousel({
 
   if (!titles.length) {
     return (
-      <View style={{ height: HERO_HEIGHT, marginHorizontal: 12, borderRadius: 24, backgroundColor: "#1A0507", justifyContent: "flex-end", padding: 20 }}>
-        <Text style={{ color: CINEMAX.red, fontSize: 10, fontWeight: "800", letterSpacing: 1.4, marginBottom: 6 }}>FEATURED TONIGHT</Text>
-        <Text style={{ color: "#FFFFFF", fontSize: 32, fontWeight: "900", letterSpacing: -0.8 }}>CINEMAX</Text>
-        <Text style={{ color: "#F2F2F2", fontSize: 13, marginTop: 5 }}>Loading your next favorite</Text>
+      <View style={{ height: HERO_HEIGHT, marginHorizontal: 12, borderRadius: 22, backgroundColor: CINEMAX.surface, justifyContent: "flex-end", padding: 20, gap: 12 }}>
+        <View style={{ width: 120, height: 14, borderRadius: 7, backgroundColor: CINEMAX.surfaceRaised }} />
+        <View style={{ width: "72%", height: 34, borderRadius: 10, backgroundColor: CINEMAX.surfaceRaised }} />
+        <View style={{ width: "46%", height: 14, borderRadius: 7, backgroundColor: CINEMAX.surfaceRaised }} />
+        <View style={{ width: 132, height: 42, borderRadius: 999, backgroundColor: CINEMAX.surfaceRaised, marginTop: 4 }} />
       </View>
     );
   }
 
   return (
-    <View style={{ marginHorizontal: 12, borderRadius: 24, overflow: "hidden", backgroundColor: "#1A0507" }}>
+    <View style={{ marginHorizontal: 12, borderRadius: 22, overflow: "hidden", backgroundColor: CINEMAX.surface }}>
       <FlatList
         ref={listRef}
         data={titles}

@@ -1,8 +1,9 @@
 import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native";
+import { Pressable, ScrollView, View } from "react-native";
+import { ScaledText as Text } from "@/components/scaled-text";
 
-import { AppHeader, CINEMAX, EmptyState, PosterCard, ScreenShell } from "@/components/cinemax";
+import { AppHeader, CINEMAX, EmptyState, ErrorState, PosterCard, ScreenShell, SkeletonRows } from "@/components/cinemax";
 import type { MovieTitle } from "@shared/moviebox";
 import { trpc } from "@/lib/trpc";
 
@@ -37,7 +38,8 @@ export default function CategoriesScreen() {
             ))}
           </ScrollView>
         ) : null}
-        {list.isLoading && page === 1 ? <ActivityIndicator color={CINEMAX.red} style={{ marginTop: 26 }} /> : null}
+        {list.isLoading && page === 1 ? <SkeletonRows count={3} /> : null}
+        {list.isError && page === 1 ? <ErrorState title="Categories unavailable" detail="Check your connection and try again." onRetry={() => void list.refetch()} /> : null}
         {items.length ? (
           <>
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12, paddingHorizontal: 16, marginTop: 18 }}>
@@ -52,7 +54,7 @@ export default function CategoriesScreen() {
             ) : null}
           </>
         ) : null}
-        {!list.isLoading && !items.length ? (
+        {!list.isLoading && !list.isError && !items.length ? (
           <View style={{ marginTop: 10 }}>
             <EmptyState icon="grid-view" title="Categories are not available right now" detail="The category provider does not serve this region yet. Search and the home rails still cover the full catalog." />
           </View>

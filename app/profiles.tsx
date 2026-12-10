@@ -1,6 +1,7 @@
 import { useCallback, useState } from "react";
 import { useFocusEffect, useRouter } from "expo-router";
-import { Alert, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { Alert, Pressable, ScrollView, TextInput, View } from "react-native";
+import { ScaledText as Text } from "@/components/scaled-text";
 import { AppHeader, CINEMAX, Icon, ProfileAvatar, ScreenShell } from "@/components/cinemax";
 import { addProfile, deleteProfile, getActiveProfile, listProfiles, renameProfile, setActiveProfile, type Profile } from "@/lib/profiles";
 
@@ -65,7 +66,7 @@ export default function ProfilesScreen() {
         </View>
 
         {editing ? (
-          <View style={{ marginTop: 26, padding: 16, borderRadius: 18, backgroundColor: CINEMAX.surface }}>
+          <View style={{ marginTop: 26, padding: 16, borderRadius: 16, backgroundColor: CINEMAX.surface }}>
             <Text style={{ color: CINEMAX.white, fontWeight: "900", fontSize: 15 }}>Rename profile</Text>
             <TextInput value={editName} onChangeText={setEditName} maxLength={24} style={{ color: CINEMAX.white, backgroundColor: CINEMAX.surfaceRaised, borderRadius: 12, padding: 13, marginTop: 12, fontSize: 15 }} />
             <Pressable onPress={() => void renameProfile(editing, editName).then(() => { setEditing(null); void load(); })} style={{ backgroundColor: "#FFFFFF", borderRadius: 22, paddingVertical: 13, alignItems: "center", marginTop: 12 }}>
@@ -73,7 +74,7 @@ export default function ProfilesScreen() {
             </Pressable>
           </View>
         ) : (
-          <View style={{ marginTop: 26, padding: 16, borderRadius: 18, backgroundColor: CINEMAX.surface }}>
+          <View style={{ marginTop: 26, padding: 16, borderRadius: 16, backgroundColor: CINEMAX.surface }}>
             <Text style={{ color: CINEMAX.white, fontWeight: "900", fontSize: 15 }}>Add a profile</Text>
             <Text style={{ color: CINEMAX.muted, fontSize: 12, marginTop: 4 }}>For family on this phone. Sign-in and sync come later — optional, never a wall.</Text>
             <TextInput value={newName} onChangeText={setNewName} placeholder="Name" placeholderTextColor={CINEMAX.muted} maxLength={24} style={{ color: CINEMAX.white, backgroundColor: CINEMAX.surfaceRaised, borderRadius: 12, padding: 13, marginTop: 12, fontSize: 15 }} />

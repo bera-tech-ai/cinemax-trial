@@ -1,6 +1,7 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect } from "react";
-import { ActivityIndicator, Text, View } from "react-native";
+import { ActivityIndicator, View } from "react-native";
+import { ScaledText as Text } from "@/components/scaled-text";
 
 import { CINEMAX } from "@/components/cinemax";
 

@@ -1,6 +1,7 @@
 import { Href, useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useState } from "react";
-import { Alert, Pressable, ScrollView, Text, View } from "react-native";
+import { Alert, Pressable, ScrollView, View } from "react-native";
+import { ScaledText as Text } from "@/components/scaled-text";
 import { AppHeader, CINEMAX, Icon, ListRow, PosterRail, ProfileAvatar, ScreenShell, SectionHeader } from "@/components/cinemax";
 import { artworkChain } from "@/lib/artwork";
 import { clearHistory, listFavorites, listHistory, type HistoryItem, type SavedTitle } from "@/lib/library";
@@ -26,7 +27,7 @@ export default function MoreScreen() {
     <ScreenShell>
       <AppHeader title="Profile" action="settings" />
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 34 }}>
-        <Pressable onPress={() => router.push("/profiles" as Href)} style={({ pressed }) => [{ margin: 16, padding: 18, borderRadius: 20, backgroundColor: CINEMAX.surface, flexDirection: "row", alignItems: "center", gap: 14 }, pressed && { opacity: 0.75 }]}>
+        <Pressable onPress={() => router.push("/profiles" as Href)} style={({ pressed }) => [{ margin: 16, padding: 18, borderRadius: 16, backgroundColor: CINEMAX.surface, flexDirection: "row", alignItems: "center", gap: 14 }, pressed && { opacity: 0.75 }]}>
           {profile ? <ProfileAvatar profile={profile} size={58} /> : <View style={{ width: 58, height: 58, borderRadius: 18, backgroundColor: CINEMAX.surfaceRaised }} />}
           <View style={{ flex: 1 }}>
             <Text style={{ color: CINEMAX.white, fontSize: 19, fontWeight: "900" }}>{profile?.name ?? "Guest"}</Text>

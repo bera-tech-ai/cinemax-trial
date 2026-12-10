@@ -1,7 +1,8 @@
 import { useLocalSearchParams } from "expo-router";
-import { ActivityIndicator, Image, ScrollView, Text, View } from "react-native";
+import { Image, ScrollView, View } from "react-native";
+import { ScaledText as Text } from "@/components/scaled-text";
 
-import { AppHeader, CINEMAX, EmptyState, ScreenShell } from "@/components/cinemax";
+import { AppHeader, CINEMAX, EmptyState, ScreenShell , SkeletonRows, ErrorState } from "@/components/cinemax";
 import { trpc } from "@/lib/trpc";
 
 export default function StandingsScreen() {
@@ -14,10 +15,10 @@ export default function StandingsScreen() {
     <ScreenShell>
       <AppHeader title={String(params.league ?? "League Table")} showBack />
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 30 }}>
-        {query.isLoading ? <ActivityIndicator color={CINEMAX.red} style={{ marginTop: 24 }} /> : null}
-        {query.isError ? <Text style={{ color: "#FFB8BA", textAlign: "center", margin: 18 }}>The league table is temporarily unavailable.</Text> : null}
+        {query.isLoading ? <SkeletonRows count={3} /> : null}
+        {query.isError ? <Text style={{ color: CINEMAX.muted, textAlign: "center", margin: 18 }}>The league table is temporarily unavailable.</Text> : null}
         {groups.map((group) => (
-          <View key={group.group} style={{ marginHorizontal: 16, marginTop: 16, padding: 14, borderRadius: 18, backgroundColor: CINEMAX.surface }}>
+          <View key={group.group} style={{ marginHorizontal: 16, marginTop: 16, padding: 14, borderRadius: 16, backgroundColor: CINEMAX.surface }}>
             {groups.length > 1 ? <Text style={{ color: CINEMAX.white, fontSize: 14, fontWeight: "900", marginBottom: 8 }}>{group.group}</Text> : null}
             <View style={{ flexDirection: "row", alignItems: "center", paddingBottom: 8, borderBottomWidth: 1, borderBottomColor: CINEMAX.border }}>
               <Text style={{ color: CINEMAX.muted, fontSize: 10, fontWeight: "900", width: 24 }}>#</Text>
@@ -28,8 +29,8 @@ export default function StandingsScreen() {
               <Text style={{ color: CINEMAX.muted, fontSize: 10, fontWeight: "900", width: 30, textAlign: "center" }}>PTS</Text>
             </View>
             {group.rows.map((row) => (
-              <View key={`${row.rank}-${row.teamName}`} style={{ flexDirection: "row", alignItems: "center", paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: "rgba(255,255,255,0.04)" }}>
-                <Text style={{ color: row.rank <= 4 ? CINEMAX.red : CINEMAX.white, fontSize: 12, fontWeight: "900", width: 24 }}>{row.rank}</Text>
+              <View key={`${row.rank}-${row.teamName}`} style={{ flexDirection: "row", alignItems: "center", paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: CINEMAX.border }}>
+                <Text style={{ color: CINEMAX.white, fontSize: 12, fontWeight: "900", width: 24 }}>{row.rank}</Text>
                 {row.avatar ? <Image source={{ uri: row.avatar }} style={{ width: 22, height: 22, borderRadius: 11, marginRight: 8, backgroundColor: CINEMAX.surfaceRaised }} /> : null}
                 <Text style={{ color: CINEMAX.white, fontSize: 12, fontWeight: "700", flex: 1 }} numberOfLines={1}>{row.teamName}</Text>
                 {[row.played, row.won, row.drawn, row.lost, row.goalDifference].map((value, index) => (

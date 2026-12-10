@@ -1,8 +1,9 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
-import { ActivityIndicator, Image, Pressable, ScrollView, Text, View } from "react-native";
+import { Image, Pressable, ScrollView, View } from "react-native";
+import { ScaledText as Text } from "@/components/scaled-text";
 
-import { AppHeader, CINEMAX, EmptyState, Icon, ScreenShell } from "@/components/cinemax";
+import { AppHeader, CINEMAX, EmptyState, Icon, ScreenShell, SkeletonRows } from "@/components/cinemax";
 import { isDownloadableStream, startEpisodeDownload } from "@/lib/downloads";
 import { fetchMoviePlayback } from "@/lib/moviebox-client";
 import type { ShortEpisode } from "@shared/moviebox";
@@ -57,8 +58,8 @@ function ShortDownloadPanel({ shortTitle, cover, episode, onClose }: { shortTitl
         <Pressable onPress={onClose} hitSlop={10}><Icon name="close" size={20} color={CINEMAX.muted} /></Pressable>
       </View>
       <Text style={{ color: CINEMAX.muted, fontSize: 12, marginTop: 5 }}>Saved into Downloads under “{shortTitle}”, in episode order, with subtitles when available.</Text>
-      <Pressable disabled={started && !status.includes("failed") && !status.includes("playback-only")} onPress={() => void begin()} style={{ marginTop: 12, paddingVertical: 12, borderRadius: 18, alignItems: "center", backgroundColor: CINEMAX.red }}>
-        <Text style={{ color: CINEMAX.onAccent, fontWeight: "900" }}>{started ? status : "Start download"}</Text>
+      <Pressable disabled={started && !status.includes("failed") && !status.includes("playback-only")} onPress={() => void begin()} style={{ marginTop: 12, paddingVertical: 12, borderRadius: 18, alignItems: "center", backgroundColor: "#FFFFFF" }}>
+        <Text style={{ color: "#000000", fontWeight: "900" }}>{started ? status : "Start download"}</Text>
       </Pressable>
     </View>
   );
@@ -90,17 +91,17 @@ export default function ShortDetailScreen() {
         {cover ? <Image source={{ uri: cover }} style={{ width: "100%", height: 300, backgroundColor: CINEMAX.surface }} /> : null}
         <View style={{ padding: 16 }}>
           <Text style={{ color: CINEMAX.white, fontSize: 24, fontWeight: "900" }}>{title}</Text>
-          {info.data?.tags.length ? <Text style={{ color: CINEMAX.red, fontSize: 12, fontWeight: "800", marginTop: 6 }}>{info.data.tags.join(" · ")}</Text> : null}
+          {info.data?.tags.length ? <Text style={{ color: CINEMAX.muted, fontSize: 12, fontWeight: "700", marginTop: 6 }}>{info.data.tags.join(" · ")}</Text> : null}
           {info.data?.description ? <Text style={{ color: CINEMAX.muted, fontSize: 13, lineHeight: 20, marginTop: 10 }}>{info.data.description}</Text> : null}
           <Text style={{ color: CINEMAX.white, fontSize: 16, fontWeight: "900", marginTop: 20 }}>Episodes {list.length ? `· ${list.length}` : ""}</Text>
-          {episodes.isLoading ? <ActivityIndicator color={CINEMAX.red} style={{ marginTop: 18 }} /> : null}
+          {episodes.isLoading ? <SkeletonRows count={3} /> : null}
           {list.map((episode) => (
             <View key={episode.id}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 12, marginTop: 10, padding: 11, borderRadius: 15, backgroundColor: CINEMAX.surface }}>
                 <Pressable onPress={() => play(episode)} style={{ flexDirection: "row", alignItems: "center", gap: 12, flex: 1 }}>
                   {episode.cover ? <Image source={{ uri: episode.cover }} style={{ width: 52, height: 70, borderRadius: 10, backgroundColor: CINEMAX.surfaceRaised }} /> : <View style={{ width: 52, height: 70, borderRadius: 10, backgroundColor: CINEMAX.surfaceRaised, alignItems: "center", justifyContent: "center" }}><Icon name="play-arrow" size={22} color={CINEMAX.muted} /></View>}
                   <View style={{ flex: 1 }}>
-                    <Text style={{ color: CINEMAX.red, fontSize: 10, fontWeight: "900" }}>EPISODE {episode.number}</Text>
+                    <Text style={{ color: CINEMAX.muted, fontSize: 10, fontWeight: "800" }}>EPISODE {episode.number}</Text>
                     <Text style={{ color: CINEMAX.white, fontSize: 13, fontWeight: "800", marginTop: 3 }} numberOfLines={1}>{episode.title}</Text>
                   </View>
                 </Pressable>

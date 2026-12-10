@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Modal, Pressable, Text, View } from "react-native";
+import { Modal, Pressable, View } from "react-native";
+import { ScaledText as Text } from "@/components/scaled-text";
 import { useRouter } from "expo-router";
 import { CINEMAX, Wordmark } from "@/components/cinemax";
 import { dismissUpdate, pendingUpdate, type UpdateManifest } from "@/lib/update-check";
@@ -20,7 +21,7 @@ export function UpdatePopup() {
         <View style={{ width: "100%", maxWidth: 380, backgroundColor: "#151515", borderRadius: 24, padding: 26, alignItems: "center", borderWidth: 1, borderColor: "#2A2A2A" }}>
           <Wordmark size={19} />
           <Text style={{ color: CINEMAX.white, fontSize: 22, fontWeight: "900", marginTop: 16, textAlign: "center" }}>Update available</Text>
-          <Text style={{ color: "#D8D8D8", fontSize: 14, lineHeight: 21, marginTop: 10, textAlign: "center" }}>
+          <Text style={{ color: CINEMAX.muted, fontSize: 14, lineHeight: 21, marginTop: 10, textAlign: "center" }}>
             Cinemax {manifest.version} improves clarity, subtitles, and downloads. It takes under a minute.
           </Text>
           <View style={{ flexDirection: "row", gap: 10, marginTop: 22, width: "100%" }}>

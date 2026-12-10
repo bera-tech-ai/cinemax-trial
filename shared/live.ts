@@ -2,7 +2,7 @@ export type LiveTvChannel = {
   id: string;
   name: string;
   url: string;
-  kind: "hls" | "youtube";
+  kind: "hls";
 };
 
 export type SportTeam = {

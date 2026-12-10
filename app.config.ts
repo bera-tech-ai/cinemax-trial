@@ -62,7 +62,7 @@ const publicRuntime = {
 const config: ExpoConfig = {
   name: env.appName,
   slug: env.appSlug,
-  version: "1.3.17",
+  version: "1.3.18",
   extra: {
     ...publicRuntime,
     eas: {
@@ -91,7 +91,7 @@ const config: ExpoConfig = {
     package: env.androidPackage,
     // Firebase (FCM) client config for OneSignal push delivery.
     googleServicesFile: "./google-services.json",
-    versionCode: 21,
+    versionCode: 22,
     permissions: ["POST_NOTIFICATIONS", "android.permission.DOWNLOAD_WITHOUT_NOTIFICATION", "WAKE_LOCK", "FOREGROUND_SERVICE", "FOREGROUND_SERVICE_MEDIA_PLAYBACK", "FOREGROUND_SERVICE_DATA_SYNC", "REQUEST_INSTALL_PACKAGES"],
     intentFilters: [
       {

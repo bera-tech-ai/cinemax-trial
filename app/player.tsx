@@ -1,7 +1,8 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useVideoPlayer, VideoView } from "expo-video";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Animated, PanResponder, Platform, Pressable, StatusBar, Text, View } from "react-native";
+import { ActivityIndicator, Animated, PanResponder, Platform, Pressable, StatusBar, View } from "react-native";
+import { ScaledText as Text } from "@/components/scaled-text";
 import * as Brightness from "expo-brightness";
 import * as ScreenOrientation from "expo-screen-orientation";
 
@@ -787,7 +788,7 @@ export default function PlayerScreen() {
         <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 24 }}>
           <Text style={{ color: "#FFFFFF", fontSize: 17, fontWeight: "800", textAlign: "center" }}>No video is available for this title.</Text>
           <Text style={{ color: "#A7A7A7", textAlign: "center", marginTop: 8 }}>Cinemax did not return a playable stream. Try a lower quality or retry later.</Text>
-          <Pressable onPress={() => void playback.refetch()} style={{ marginTop: 18, paddingHorizontal: 18, paddingVertical: 10, borderRadius: 20, backgroundColor: CINEMAX.red }}>
+          <Pressable onPress={() => void playback.refetch()} style={{ marginTop: 18, paddingHorizontal: 18, paddingVertical: 10, borderRadius: 20, backgroundColor: "#FFFFFF" }}>
             <Text style={{ color: "#FFFFFF", fontWeight: "800" }}>Retry</Text>
           </Pressable>
         </View>

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, View } from "react-native";
+import { ScaledText as Text } from "@/components/scaled-text";
 import * as FileSystem from "expo-file-system/legacy";
 import * as IntentLauncher from "expo-intent-launcher";
 
@@ -121,7 +122,7 @@ export default function AppUpdateScreen() {
                   <Text style={{ color: CINEMAX.muted, fontSize: 12, marginTop: 8, textAlign: "center" }}>Downloading update · {phase.percent}%</Text>
                 </View>
               ) : (
-                <Pressable onPress={() => void startUpdate(phase.manifest)} style={{ marginTop: 20, paddingHorizontal: 24, paddingVertical: 13, borderRadius: 22, backgroundColor: CINEMAX.red }}>
+                <Pressable onPress={() => void startUpdate(phase.manifest)} style={{ marginTop: 20, paddingHorizontal: 24, paddingVertical: 13, borderRadius: 22, backgroundColor: "#FFFFFF" }}>
                   <Text style={{ color: CINEMAX.onAccent, fontWeight: "900" }}>Update now</Text>
                 </Pressable>
               )}
@@ -133,7 +134,7 @@ export default function AppUpdateScreen() {
 
           {phase.kind === "error" ? (
             <>
-              <Text style={{ color: "#FFB8BA", textAlign: "center", marginTop: 24, lineHeight: 19 }}>{phase.message}</Text>
+              <Text style={{ color: CINEMAX.muted, textAlign: "center", marginTop: 24, lineHeight: 19 }}>{phase.message}</Text>
               <Pressable onPress={() => void check()} style={{ marginTop: 18, paddingHorizontal: 20, paddingVertical: 11, borderRadius: 22, backgroundColor: CINEMAX.surfaceRaised }}>
                 <Text style={{ color: CINEMAX.white, fontWeight: "800" }}>Try again</Text>
               </Pressable>

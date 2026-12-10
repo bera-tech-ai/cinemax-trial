@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, AppState, Image, Pressable, ScrollView, Text, View } from "react-native";
+import { AppState, Image, Pressable, ScrollView, View } from "react-native";
+import { ScaledText as Text } from "@/components/scaled-text";
 import { useFocusEffect, useRouter } from "expo-router";
 import * as FileSystem from "expo-file-system/legacy";
 
-import { AppHeader, CINEMAX, EmptyState, Icon, ScreenShell } from "@/components/cinemax";
+import { AppHeader, CINEMAX, EmptyState, Icon, ScreenShell, SkeletonRows } from "@/components/cinemax";
 import { artworkChain } from "@/lib/artwork";
 import { isBackgroundDownloadSupported } from "@/modules/cinemax-background-download";
 import { listDownloads, pauseDownload, removeDownload, retryDownload, resumeDownload, saveDownloadToDevice, type DownloadRecord } from "@/lib/downloads";
@@ -222,7 +223,7 @@ export default function DownloadsScreen() {
     const totalSize = groupBytes(group);
     const confirming = confirmDeleteKey === group.key;
     return (
-      <View key={group.key} style={{ marginTop: 12, borderRadius: 18, backgroundColor: CINEMAX.surface, overflow: "hidden" }}>
+      <View key={group.key} style={{ marginTop: 12, borderRadius: 16, backgroundColor: CINEMAX.surface, overflow: "hidden" }}>
         <Pressable onPress={() => setOpenFolders((current) => ({ ...current, [group.key]: !current[group.key] }))} style={{ minHeight: 96, padding: 12, flexDirection: "row", alignItems: "center", gap: 12 }}>
           <Image source={{ uri: artworkChain(480, group.cover)[0] ?? group.cover }} style={{ width: 104, height: 59, borderRadius: 8, backgroundColor: CINEMAX.surfaceRaised }} resizeMode="cover" />
           <View style={{ flex: 1 }}>
@@ -315,7 +316,7 @@ export default function DownloadsScreen() {
           ))}
         </View>
         {actionMessage ? <Text accessibilityLiveRegion="polite" style={{ color: CINEMAX.muted, fontSize: 12, marginTop: 10 }}>{actionMessage}</Text> : null}
-        {loading ? <ActivityIndicator color={CINEMAX.red} style={{ marginTop: 30 }} /> : null}
+        {loading ? <SkeletonRows count={3} /> : null}
         {!loading && !items.length ? <EmptyState icon="download" title="No downloads yet" detail="Choose a movie or episode, select a quality, and save it here for offline viewing." /> : null}
         {groups.length ? <Text style={{ color: CINEMAX.muted, fontSize: 12, fontWeight: "900", letterSpacing: 0.8, marginTop: 24 }}>{filter === "series" ? "SERIES" : filter === "movies" ? "MOVIES" : "DOWNLOADED"}</Text> : null}
         {groups.filter((group) => filter === "all" || (filter === "series" ? group.series : !group.series)).map(renderGroup)}

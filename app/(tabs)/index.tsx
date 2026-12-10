@@ -2,7 +2,8 @@ import { Href, useRouter } from "expo-router";
 import { Image as ExpoImage } from "expo-image";
 import { useCallback, useMemo, useState } from "react";
 import { useFocusEffect } from "expo-router";
-import { Pressable, ScrollView, Text, View } from "react-native";
+import { Pressable, ScrollView, View } from "react-native";
+import { ScaledText as Text } from "@/components/scaled-text";
 
 import {
   AppHeader,
@@ -14,8 +15,7 @@ import {
   PosterRail,
   ScreenShell,
   SkeletonRail,
-  SectionHeader,
-} from "@/components/cinemax";
+  SectionHeader, ErrorState } from "@/components/cinemax";
 import { HeroCarousel } from "@/components/hero-carousel";
 import { titleToPoster } from "@/lib/moviebox";
 import { useMovieHome } from "@/lib/moviebox-client";
@@ -169,28 +169,28 @@ export default function HomeScreen() {
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 30 }} scrollEventThrottle={100} onScroll={(event) => setHeroVisible(event.nativeEvent.contentOffset.y < 320)}>
         <HeroCarousel titles={heroTitles} visible={heroVisible && autoplay} onPress={(title) => openTitle({ id: title.id })} />
         {homeQuery.isLoading ? <><SkeletonRail /><SkeletonRail /></> : null}
-        {homeQuery.isError ? <View style={{ margin: 16, padding: 14, borderRadius: 16, backgroundColor: "#2A0A0C" }}><Text style={{ color: CINEMAX.white, fontWeight: "800" }}>Cinemax is temporarily unavailable.</Text><Text style={{ color: "#FFB8BA", fontSize: 12, marginTop: 5 }}>Pull to refresh or try again shortly.</Text></View> : null}
+        {homeQuery.isError ? <ErrorState title="Cinemax is temporarily unavailable" detail="Check your connection and try again." onRetry={() => void homeQuery.refetch()} /> : null}
         {!kids ? <><SectionHeader title="Browse by genre" action="" />
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 14, paddingHorizontal: 16 }}>
           <View style={{ width: 78 }}><CategoryTile label="Action" icon="local-fire-department" onPress={() => openGenre("Action")} /></View>
-          <View style={{ width: 78 }}><CategoryTile label="Comedy" icon="sentiment-very-satisfied" color="#8F3DFF" onPress={() => openGenre("Comedy")} /></View>
-          <View style={{ width: 78 }}><CategoryTile label="Drama" icon="theater-comedy" color="#1677FF" onPress={() => openGenre("Drama")} /></View>
-          <View style={{ width: 78 }}><CategoryTile label="Sci-fi" icon="auto-awesome" color="#00A884" onPress={() => openGenre("Sci-Fi")} /></View>
-          <View style={{ width: 78 }}><CategoryTile label="Anime" icon="animation" color="#FF6B35" onPress={() => openGenre("Anime")} /></View>
-          <View style={{ width: 78 }}><CategoryTile label="Animation" icon="movie" color="#E91E63" onPress={() => openGenre("Animation")} /></View>
-          <View style={{ width: 78 }}><CategoryTile label="Mystery" icon="help-outline" color="#795548" onPress={() => openGenre("Mystery")} /></View>
-          <View style={{ width: 78 }}><CategoryTile label="Romance" icon="favorite" color="#EC407A" onPress={() => openGenre("Romance")} /></View>
-          <View style={{ width: 78 }}><CategoryTile label="Crime" icon="gavel" color="#607D8B" onPress={() => openGenre("Crime")} /></View>
-          <View style={{ width: 78 }}><CategoryTile label="Adventure" icon="explore" color="#4CAF50" onPress={() => openGenre("Adventure")} /></View>
-          <View style={{ width: 78 }}><CategoryTile label="Fantasy" icon="auto-awesome" color="#673AB7" onPress={() => openGenre("Fantasy")} /></View>
+          <View style={{ width: 78 }}><CategoryTile label="Comedy" icon="sentiment-very-satisfied" onPress={() => openGenre("Comedy")} /></View>
+          <View style={{ width: 78 }}><CategoryTile label="Drama" icon="theater-comedy" onPress={() => openGenre("Drama")} /></View>
+          <View style={{ width: 78 }}><CategoryTile label="Sci-fi" icon="auto-awesome" onPress={() => openGenre("Sci-Fi")} /></View>
+          <View style={{ width: 78 }}><CategoryTile label="Anime" icon="animation" onPress={() => openGenre("Anime")} /></View>
+          <View style={{ width: 78 }}><CategoryTile label="Animation" icon="movie" onPress={() => openGenre("Animation")} /></View>
+          <View style={{ width: 78 }}><CategoryTile label="Mystery" icon="help-outline" onPress={() => openGenre("Mystery")} /></View>
+          <View style={{ width: 78 }}><CategoryTile label="Romance" icon="favorite" onPress={() => openGenre("Romance")} /></View>
+          <View style={{ width: 78 }}><CategoryTile label="Crime" icon="gavel" onPress={() => openGenre("Crime")} /></View>
+          <View style={{ width: 78 }}><CategoryTile label="Adventure" icon="explore" onPress={() => openGenre("Adventure")} /></View>
+          <View style={{ width: 78 }}><CategoryTile label="Fantasy" icon="auto-awesome" onPress={() => openGenre("Fantasy")} /></View>
         </ScrollView></> : null}
         <ContinueWatching />
         {newThisWeek.length ? <View><SectionHeader title="New this week" action="" /><PosterRail items={newThisWeek.map(titleToPoster)} onPress={openTitle} /></View> : null}
         {!kids ? <PopularMatches /> : null}
         {sections.map((section) => { const items = section.items.map(titleToPoster); return <View key={section.title} style={{ marginTop: 4 }}><SectionHeader title={section.title} action="See all" onPress={openMovies} /><PosterRail items={items} onPress={openTitle} /></View>; })}
         {!homeQuery.isLoading && !homeQuery.data && !homeQuery.isError ? <EmptyState title="No catalog yet" detail="Cinemax did not return any titles." /> : null}
-        <View style={{ margin: 16, padding: 18, backgroundColor: CINEMAX.surface, borderRadius: 20 }}>
-          <Text style={{ color: CINEMAX.red, fontSize: 11, fontWeight: "800", letterSpacing: 1.2 }}>CINEMAX PICKS</Text>
+        <View style={{ margin: 16, padding: 18, backgroundColor: CINEMAX.surface, borderRadius: 16 }}>
+          <Text style={{ color: CINEMAX.muted, fontSize: 11, fontWeight: "800", letterSpacing: 1.2 }}>CINEMAX PICKS</Text>
           <Text style={{ color: CINEMAX.white, fontSize: 20, fontWeight: "900", marginTop: 5 }}>Find your next obsession.</Text>
           <Text style={{ color: CINEMAX.muted, fontSize: 12, marginTop: 6 }}>Live catalog data from the Cinemax library.</Text>
           <View style={{ flexDirection: "row", gap: 8, marginTop: 14 }}>

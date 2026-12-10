@@ -1,7 +1,8 @@
 import { Image as ExpoImage } from "expo-image";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, Share, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, Share, View } from "react-native";
+import { ScaledText as Text } from "@/components/scaled-text";
 
 import { AppHeader, CINEMAX, Icon, PosterRail, ScreenShell, SectionHeader } from "@/components/cinemax";
 import { useQuery } from "@tanstack/react-query";
@@ -78,7 +79,7 @@ export default function DramaSeriesScreen() {
         <View style={{ flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 32 }}>
           <Text style={{ color: CINEMAX.white, fontSize: 19, fontWeight: "900", textAlign: "center" }}>This drama could not be loaded.</Text>
           <Text style={{ color: CINEMAX.muted, fontSize: 13, lineHeight: 19, marginTop: 8, textAlign: "center" }}>Its episodes are not available right now. Other dramas in the feed are unaffected.</Text>
-          <Pressable onPress={() => void detailQuery.refetch()} style={{ marginTop: 16, paddingHorizontal: 22, paddingVertical: 12, borderRadius: 24, backgroundColor: CINEMAX.red }}>
+          <Pressable onPress={() => void detailQuery.refetch()} style={{ marginTop: 16, paddingHorizontal: 22, paddingVertical: 12, borderRadius: 24, backgroundColor: "#FFFFFF" }}>
             <Text style={{ color: "#FFFFFF", fontWeight: "900" }}>Try again</Text>
           </Pressable>
         </View>
@@ -92,8 +93,8 @@ export default function DramaSeriesScreen() {
                 {[detail.genre || "Short Drama", totalEpisodes ? `${totalEpisodes} episodes` : "", detail.rating ? `★ ${detail.rating}` : "", detail.year].filter(Boolean).join(" · ")}
               </Text>
               <View style={{ flexDirection: "row", gap: 10, marginTop: 16 }}>
-                <Pressable onPress={() => watch(currentEpisode, currentSeason)} style={{ flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, paddingVertical: 13, borderRadius: 24, backgroundColor: CINEMAX.red }}>
-                  <Icon name="play-arrow" size={21} color="#FFFFFF" />
+                <Pressable onPress={() => watch(currentEpisode, currentSeason)} style={{ flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, paddingVertical: 13, borderRadius: 24, backgroundColor: "#FFFFFF" }}>
+                  <Icon name="play-arrow" size={21} color="#000000" />
                   <Text style={{ color: "#FFFFFF", fontWeight: "900" }}>Watch Ep {currentEpisode}</Text>
                 </Pressable>
                 <Pressable
@@ -116,8 +117,8 @@ export default function DramaSeriesScreen() {
             {seasons.length > 1 ? (
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, marginTop: 12 }}>
                 {seasons.map((item) => (
-                  <Pressable key={item.season} onPress={() => setSeasonChoice({ seriesId, season: item.season })} style={{ paddingHorizontal: 16, paddingVertical: 10, borderRadius: 18, backgroundColor: activeSeason?.season === item.season ? CINEMAX.red : CINEMAX.surface }}>
-                    <Text style={{ color: "#FFFFFF", fontSize: 12, fontWeight: "900" }}>Season {item.season}</Text>
+                  <Pressable key={item.season} onPress={() => setSeasonChoice({ seriesId, season: item.season })} style={{ paddingHorizontal: 16, paddingVertical: 10, borderRadius: 999, backgroundColor: activeSeason?.season === item.season ? "#FFFFFF" : CINEMAX.surface }}>
+                    <Text style={{ color: activeSeason?.season === item.season ? "#000000" : "#FFFFFF", fontSize: 12, fontWeight: "800" }}>Season {item.season}</Text>
                   </Pressable>
                 ))}
               </ScrollView>
@@ -129,9 +130,9 @@ export default function DramaSeriesScreen() {
                   <Pressable
                     key={episode}
                     onPress={() => watch(episode)}
-                    style={{ width: "17.5%", aspectRatio: 1, borderRadius: 14, backgroundColor: current ? CINEMAX.red : CINEMAX.surfaceRaised, borderWidth: 1, borderColor: current ? CINEMAX.red : CINEMAX.border, alignItems: "center", justifyContent: "center" }}
+                    style={{ width: "17.5%", aspectRatio: 1, borderRadius: 14, backgroundColor: current ? "#FFFFFF" : CINEMAX.surfaceRaised, borderWidth: 1, borderColor: current ? "#FFFFFF" : CINEMAX.border, alignItems: "center", justifyContent: "center" }}
                   >
-                    <Text style={{ color: "#FFFFFF", fontSize: 16, fontWeight: "900" }}>{episode}</Text>
+                    <Text style={{ color: current ? "#000000" : "#FFFFFF", fontSize: 16, fontWeight: "800" }}>{episode}</Text>
                   </Pressable>
                 );
               })}

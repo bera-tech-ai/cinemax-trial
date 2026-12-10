@@ -1,6 +1,7 @@
 import { useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, FlatList, Pressable, ScrollView, Text, TextInput, useWindowDimensions, View } from "react-native";
+import { ActivityIndicator, FlatList, Pressable, ScrollView, TextInput, useWindowDimensions, View } from "react-native";
+import { ScaledText as Text } from "@/components/scaled-text";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import { AppHeader, Chip, CINEMAX, EmptyState, Icon, PosterCard, PosterRail, ScreenShell, SectionHeader, SkeletonGrid } from "@/components/cinemax";
@@ -95,7 +96,7 @@ export default function SearchScreen() {
   const columnWidth = Math.floor((width - 32 - 16) / 3);
 
   const searchBox = (
-    <View style={{ margin: 16, marginBottom: 4, paddingHorizontal: 16, backgroundColor: CINEMAX.surfaceRaised, borderRadius: 18, flexDirection: "row", alignItems: "center" }}>
+    <View style={{ margin: 16, marginBottom: 4, paddingHorizontal: 16, backgroundColor: CINEMAX.surfaceRaised, borderRadius: 16, flexDirection: "row", alignItems: "center" }}>
       <TextInput value={query} onChangeText={setQuery} autoFocus placeholder="Search movies and series" placeholderTextColor={CINEMAX.muted} style={{ flex: 1, color: CINEMAX.white, paddingVertical: 15, fontSize: 14 }} />
       {keyword.length >= 2 ? <Text style={{ color: CINEMAX.muted, fontSize: 12 }}>Live</Text> : null}
     </View>
@@ -149,7 +150,7 @@ export default function SearchScreen() {
       <AppHeader title="Search" showBack action="search" />
       {searchBox}
       {searching && !results.length ? <SkeletonGrid /> : null}
-      {error ? <Text style={{ color: "#FFB8BA", textAlign: "center", margin: 18 }}>{error}</Text> : null}
+      {error ? <Text style={{ color: CINEMAX.muted, textAlign: "center", margin: 18 }}>{error}</Text> : null}
       {!searching && !error && !results.length ? <EmptyState icon="search" title="No results" detail="Try a different title or keyword." /> : null}
       {results.length ? (
         <FlatList

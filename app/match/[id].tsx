@@ -1,8 +1,9 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
-import { ActivityIndicator, Image, Pressable, ScrollView, Text, View } from "react-native";
+import { Image, Pressable, ScrollView, View } from "react-native";
+import { ScaledText as Text } from "@/components/scaled-text";
 
-import { AppHeader, Chip, CINEMAX, EmptyState, Icon, PosterRail, ScreenShell, SectionHeader, posterImages } from "@/components/cinemax";
+import { AppHeader, Chip, CINEMAX, EmptyState, Icon, PosterRail, ScreenShell, SectionHeader , SkeletonRows, ErrorState } from "@/components/cinemax";
 import type { MatchEventItem, SportMatch } from "@shared/live";
 import { trpc } from "@/lib/trpc";
 
@@ -26,8 +27,8 @@ function eventIcon(event: MatchEventItem): { bg: string; label: string } {
   if (event.type.includes("GOAL")) return { bg: CINEMAX.red, label: "GOAL" };
   if (event.type.includes("RED_CARD")) return { bg: "#D50000", label: "RED" };
   if (event.type.includes("YELLOW_CARD")) return { bg: "#F9A825", label: "YEL" };
-  if (event.type.includes("SUBSTITUTION")) return { bg: "#2E7D32", label: "SUB" };
-  if (event.type.includes("PENALTY")) return { bg: "#6A1B9A", label: "PEN" };
+  if (event.type.includes("SUBSTITUTION")) return { bg: "#1B1B1B", label: "SUB" };
+  if (event.type.includes("PENALTY")) return { bg: "#1B1B1B", label: "PEN" };
   return { bg: CINEMAX.surfaceRaised, label: "•" };
 }
 
@@ -138,14 +139,14 @@ export default function MatchCentreScreen() {
 
         {tab === "watch" ? (
           <View>
-            {detail.isLoading ? <ActivityIndicator color={CINEMAX.red} style={{ marginTop: 24 }} /> : null}
-            {detail.isError ? <Text style={{ color: "#FFB8BA", textAlign: "center", margin: 18 }}>Match data is temporarily unavailable.</Text> : null}
+            {detail.isLoading ? <SkeletonRows count={3} /> : null}
+            {detail.isError ? <Text style={{ color: CINEMAX.muted, textAlign: "center", margin: 18 }}>Match data is temporarily unavailable.</Text> : null}
             {feedPlayable.length ? (
               <>
                 <SectionHeader title="Watch live" action={`${feedPlayable.length} server${feedPlayable.length === 1 ? "" : "s"}`} />
                 {feedPlayable.map((channel, index) => (
                   <Pressable key={`${channel.url}-${index}`} disabled={channel.alive === false} onPress={() => openFeedStream(channel.url, `${match?.team1.name} v ${match?.team2.name}`)} style={({ pressed }) => [{ marginHorizontal: 16, marginBottom: 10, padding: 14, borderRadius: 16, backgroundColor: CINEMAX.surfaceRaised, flexDirection: "row", alignItems: "center", gap: 12 }, pressed && { opacity: 0.72 }, channel.alive === false && { opacity: 0.45 }]}>
-                    <View style={{ width: 38, height: 38, borderRadius: 13, backgroundColor: channel.alive === false ? CINEMAX.surface : CINEMAX.red, alignItems: "center", justifyContent: "center" }}><Icon name="play-arrow" size={20} color={CINEMAX.onAccent} /></View>
+                    <View style={{ width: 38, height: 38, borderRadius: 13, backgroundColor: CINEMAX.surfaceRaised, alignItems: "center", justifyContent: "center" }}><Icon name="play-arrow" size={20} color={CINEMAX.onAccent} /></View>
                     <Text style={{ color: CINEMAX.white, fontWeight: "800", flex: 1 }}>{channel.name || `Server ${index + 1}`}</Text>
                     {channel.alive === false ? <View style={{ paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8, backgroundColor: CINEMAX.surface }}><Text style={{ color: CINEMAX.muted, fontSize: 10, fontWeight: "900" }}>NOT RESPONDING</Text></View> : channel.tag ? <View style={{ paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8, backgroundColor: CINEMAX.surface }}><Text style={{ color: CINEMAX.white, fontSize: 10, fontWeight: "900" }}>{channel.tag}</Text></View> : null}
                     <Icon name="chevron-right" size={22} color={CINEMAX.muted} />
@@ -159,7 +160,7 @@ export default function MatchCentreScreen() {
                 <SectionHeader title="Watch live" action={`${matchPlayable.length || 1} channel${(matchPlayable.length || 1) === 1 ? "" : "s"}`} />
                 {(matchPlayable.length ? matchPlayable : [{ name: "Live stream", url: match.playPath, scheme: "", api: "", tokenApi: "", tag: "", colorHex: "", drm: false, alive: null }]).map((channel, index) => (
                   <Pressable key={`${channel.url}-${index}`} onPress={() => openStream(channel.url, `${match.team1.name} v ${match.team2.name}`, true)} style={({ pressed }) => [{ marginHorizontal: 16, marginBottom: 10, padding: 14, borderRadius: 16, backgroundColor: CINEMAX.surfaceRaised, flexDirection: "row", alignItems: "center", gap: 12 }, pressed && { opacity: 0.72 }]}>
-                    <View style={{ width: 38, height: 38, borderRadius: 13, backgroundColor: CINEMAX.red, alignItems: "center", justifyContent: "center" }}><Icon name="play-arrow" size={20} color={CINEMAX.onAccent} /></View>
+                    <View style={{ width: 38, height: 38, borderRadius: 13, backgroundColor: CINEMAX.surfaceRaised, alignItems: "center", justifyContent: "center" }}><Icon name="play-arrow" size={20} color={CINEMAX.white} /></View>
                     <Text style={{ color: CINEMAX.white, fontWeight: "800", flex: 1 }}>{channel.name || `Channel ${index + 1}`}</Text>
                     <Icon name="chevron-right" size={22} color={CINEMAX.muted} />
                   </Pressable>
@@ -172,13 +173,13 @@ export default function MatchCentreScreen() {
             {match?.highlights.length ? (
               <>
                 <SectionHeader title="Highlights" action="" />
-                <PosterRail items={match.highlights.map((clip) => ({ id: clip.id, title: clip.title || "Highlight", meta: clip.source || leagueName, image: clip.cover || posterImages[2] }))} onPress={(item) => openStream(match.highlights.find((clip) => clip.id === item.id)?.url || "", item.title)} />
+                <PosterRail items={match.highlights.map((clip) => ({ id: clip.id, title: clip.title || "Highlight", meta: clip.source || leagueName, image: clip.cover || "" }))} onPress={(item) => openStream(match.highlights.find((clip) => clip.id === item.id)?.url || "", item.title)} />
               </>
             ) : null}
             {match?.replays.length ? (
               <>
                 <SectionHeader title="Replays" action="" />
-                <PosterRail items={match.replays.map((clip) => ({ id: clip.id, title: clip.title || "Replay", meta: clip.source || leagueName, image: clip.cover || posterImages[2] }))} onPress={(item) => openStream(match.replays.find((clip) => clip.id === item.id)?.url || "", item.title)} />
+                <PosterRail items={match.replays.map((clip) => ({ id: clip.id, title: clip.title || "Replay", meta: clip.source || leagueName, image: clip.cover || "" }))} onPress={(item) => openStream(match.replays.find((clip) => clip.id === item.id)?.url || "", item.title)} />
               </>
             ) : null}
           </View>
@@ -186,7 +187,7 @@ export default function MatchCentreScreen() {
 
         {tab === "events" ? (
           <View style={{ paddingHorizontal: 16, marginTop: 16 }}>
-            {events.isLoading ? <ActivityIndicator color={CINEMAX.red} /> : null}
+            {events.isLoading ? <SkeletonRows count={3} /> : null}
             {events.data?.length ? events.data.map((event) => {
               const badge = eventIcon(event);
               return (
@@ -209,9 +210,9 @@ export default function MatchCentreScreen() {
 
         {tab === "stats" ? (
           <View style={{ paddingHorizontal: 16, marginTop: 16 }}>
-            {stats.isLoading ? <ActivityIndicator color={CINEMAX.red} /> : null}
+            {stats.isLoading ? <SkeletonRows count={3} /> : null}
             {statPeriod ? (
-              <View style={{ padding: 16, borderRadius: 18, backgroundColor: CINEMAX.surface }}>
+              <View style={{ padding: 16, borderRadius: 16, backgroundColor: CINEMAX.surface }}>
                 <Text style={{ color: CINEMAX.muted, fontSize: 11, fontWeight: "900", letterSpacing: 1, marginBottom: 10 }}>{statPeriod.label.toUpperCase()}</Text>
                 {statPeriod.items.map((item) => {
                   const home = Number.parseFloat(item.home) || 0;
@@ -240,14 +241,14 @@ export default function MatchCentreScreen() {
 
         {tab === "lineups" ? (
           <View style={{ paddingHorizontal: 16, marginTop: 16 }}>
-            {lineup.isLoading ? <ActivityIndicator color={CINEMAX.red} /> : null}
+            {lineup.isLoading ? <SkeletonRows count={3} /> : null}
             {lineup.data && (lineup.data.home || lineup.data.away) ? (
               <>
                 {[{ label: match?.team1.name || "Home", team: lineup.data.home }, { label: match?.team2.name || "Away", team: lineup.data.away }].map(({ label, team }) => team ? (
-                  <View key={label} style={{ marginBottom: 16, padding: 16, borderRadius: 18, backgroundColor: CINEMAX.surface }}>
+                  <View key={label} style={{ marginBottom: 16, padding: 16, borderRadius: 16, backgroundColor: CINEMAX.surface }}>
                     <View style={{ flexDirection: "row", alignItems: "center" }}>
                       <Text style={{ color: CINEMAX.white, fontSize: 15, fontWeight: "900", flex: 1 }}>{label}</Text>
-                      {team.formation ? <Text style={{ color: CINEMAX.red, fontWeight: "900" }}>{team.formation}</Text> : null}
+                      {team.formation ? <Text style={{ color: CINEMAX.muted, fontWeight: "800" }}>{team.formation}</Text> : null}
                     </View>
                     {team.starters.map((player) => (
                       <View key={`${player.shirtNumber}-${player.name}`} style={{ flexDirection: "row", alignItems: "center", marginTop: 9, gap: 10 }}>
@@ -275,7 +276,7 @@ export default function MatchCentreScreen() {
 
         {tab === "h2h" ? (
           <View style={{ paddingHorizontal: 16, marginTop: 16 }}>
-            {h2h.isLoading ? <ActivityIndicator color={CINEMAX.red} /> : null}
+            {h2h.isLoading ? <SkeletonRows count={3} /> : null}
             {h2h.data?.map((group) => (
               <View key={`${group.scope}-${group.stageName}`} style={{ marginBottom: 16 }}>
                 <Text style={{ color: CINEMAX.white, fontSize: 14, fontWeight: "900" }}>{scopeLabel(group.scope, match?.team1.name ?? "Home", match?.team2.name ?? "Away")}</Text>
@@ -296,10 +297,10 @@ export default function MatchCentreScreen() {
 
         {tab === "commentary" ? (
           <View style={{ paddingHorizontal: 16, marginTop: 16 }}>
-            {flow.isLoading ? <ActivityIndicator color={CINEMAX.red} /> : null}
+            {flow.isLoading ? <SkeletonRows count={3} /> : null}
             {flow.data?.map((item) => (
               <View key={item.id} style={{ flexDirection: "row", gap: 12, marginBottom: 12 }}>
-                <Text style={{ color: CINEMAX.red, fontWeight: "900", fontSize: 12, width: 44 }}>{item.time}</Text>
+                <Text style={{ color: CINEMAX.muted, fontWeight: "800", fontSize: 12, width: 44 }}>{item.time}</Text>
                 <Text style={{ color: CINEMAX.white, fontSize: 13, lineHeight: 19, flex: 1 }}>{item.content}</Text>
               </View>
             ))}

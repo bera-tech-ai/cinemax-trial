@@ -1,11 +1,11 @@
-import { ThemedView } from "@/components/themed-view";
 import * as Api from "@/lib/_core/api";
 import * as Auth from "@/lib/_core/auth";
 import * as Linking from "expo-linking";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Text } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { ActivityIndicator, View } from "react-native";
+import { CINEMAX, LogoMark, PrimaryButton, ScreenShell } from "@/components/cinemax";
+import { ScaledText as Text } from "@/components/scaled-text";
 
 export default function OAuthCallback() {
   const router = useRouter();
@@ -207,37 +207,29 @@ export default function OAuthCallback() {
   }, [params.code, params.state, params.error, params.sessionToken, params.user, router]);
 
   return (
-    <SafeAreaView className="flex-1" edges={["top", "bottom", "left", "right"]}>
-      <ThemedView className="flex-1 items-center justify-center gap-4 p-5">
+    <ScreenShell>
+      <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 24, gap: 14 }}>
+        <LogoMark size={72} />
         {status === "processing" && (
           <>
-            <ActivityIndicator size="large" />
-            <Text className="mt-4 text-base leading-6 text-center text-foreground">
-              Completing authentication...
-            </Text>
+            <ActivityIndicator size="large" color={CINEMAX.red} />
+            <Text style={{ color: CINEMAX.muted, fontSize: 14, textAlign: "center" }}>Completing sign-in…</Text>
           </>
         )}
         {status === "success" && (
           <>
-            <Text className="text-base leading-6 text-center text-foreground">
-              Authentication successful!
-            </Text>
-            <Text className="text-base leading-6 text-center text-foreground">
-              Redirecting...
-            </Text>
+            <Text style={{ color: CINEMAX.white, fontSize: 18, fontWeight: "800", textAlign: "center" }}>Welcome to Cinemax</Text>
+            <Text style={{ color: CINEMAX.muted, fontSize: 13, textAlign: "center" }}>Taking you home…</Text>
           </>
         )}
         {status === "error" && (
           <>
-            <Text className="mb-2 text-xl font-bold leading-7 text-error">
-              Authentication failed
-            </Text>
-            <Text className="text-base leading-6 text-center text-foreground">
-              {errorMessage}
-            </Text>
+            <Text style={{ color: CINEMAX.white, fontSize: 18, fontWeight: "800", textAlign: "center" }}>Sign-in did not complete</Text>
+            <Text style={{ color: CINEMAX.muted, fontSize: 13, lineHeight: 19, textAlign: "center" }}>{errorMessage}</Text>
+            <PrimaryButton label="Back to Cinemax" onPress={() => router.replace("/(tabs)")} />
           </>
         )}
-      </ThemedView>
-    </SafeAreaView>
+      </View>
+    </ScreenShell>
   );
 }
