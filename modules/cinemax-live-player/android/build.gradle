@@ -1,0 +1,26 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'com.cinemax.liveplayer'
+version = '1.0.0'
+
+android {
+  namespace 'com.cinemax.liveplayer'
+  defaultConfig {
+    versionCode 1
+    versionName '1.0.0'
+  }
+}
+
+dependencies {
+  // Same Media3 version expo-video already bundles, so these dedupe in the
+  // APK instead of adding a second copy of ExoPlayer.
+  def media3Version = '1.9.0'
+  implementation "androidx.media3:media3-exoplayer:${media3Version}"
+  implementation "androidx.media3:media3-exoplayer-dash:${media3Version}"
+  implementation "androidx.media3:media3-exoplayer-hls:${media3Version}"
+  implementation "androidx.media3:media3-ui:${media3Version}"
+  implementation "androidx.media3:media3-datasource-okhttp:${media3Version}"
+}

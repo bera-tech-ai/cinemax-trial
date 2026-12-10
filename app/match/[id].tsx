@@ -6,6 +6,7 @@ import { ScaledText as Text } from "@/components/scaled-text";
 import { AppHeader, Chip, CINEMAX, EmptyState, Icon, PosterRail, ScreenShell, SectionHeader , SkeletonRows, ErrorState } from "@/components/cinemax";
 import type { MatchEventItem, SportMatch } from "@shared/live";
 import { trpc } from "@/lib/trpc";
+import { useSportChannels, useStreamEvents } from "@/lib/sport-channels";
 
 type TabKey = "watch" | "events" | "stats" | "lineups" | "h2h" | "commentary";
 
@@ -51,7 +52,7 @@ export default function MatchCentreScreen() {
   const lineup = trpc.sports.matchLineup.useQuery({ matchId }, { enabled: Boolean(matchId) && tab === "lineups", staleTime: 60_000 });
   const h2h = trpc.sports.matchH2h.useQuery({ matchId }, { enabled: Boolean(matchId) && tab === "h2h", staleTime: 60_000 });
   const flow = trpc.sports.matchFlow.useQuery({ matchId, lastSort: "" }, { enabled: Boolean(matchId) && tab === "commentary", staleTime: 30_000 });
-  const streamEvents = trpc.sports.events.useQuery(undefined, { enabled: tab === "watch", staleTime: 60_000 });
+  const streamEvents = useStreamEvents(tab === "watch");
 
   const match = detail.data;
   // The match's own signed stream link is unreliable (it can refuse the
@@ -88,16 +89,16 @@ export default function MatchCentreScreen() {
     return longer.every((token, i) => used.has(i) || GENERIC_TOKENS.includes(token));
   };
   const feedEvent = match ? (streamEvents.data ?? []).find((event) => (sameTeam(event.teamA, match.team1.name) && sameTeam(event.teamB, match.team2.name)) || (sameTeam(event.teamA, match.team2.name) && sameTeam(event.teamB, match.team1.name))) : undefined;
-  const feedChannels = trpc.sports.channels.useQuery({ link: feedEvent?.links ?? "" }, { enabled: Boolean(feedEvent?.links), staleTime: 60_000 });
+  const feedChannels = useSportChannels(feedEvent?.links ?? "");
   const leagueId = String(params.leagueId ?? match?.leagueId ?? "");
   const leagueName = String(params.league ?? match?.league ?? "League");
-  const matchPlayable = (match?.channels ?? []).filter((channel) => !channel.drm);
-  const openStream = (url: string, title: string, withServers = false) => url && router.push({ pathname: "/player", params: { url, title, live: "1", ...(withServers && match && matchPlayable.length > 1 ? { servers: JSON.stringify(matchPlayable.map((channel) => ({ name: channel.name, url: channel.url, tag: channel.tag }))) } : {}) } });
+  const matchPlayable = match?.channels ?? [];
+  const openStream = (url: string, title: string, withServers = false) => url && router.push({ pathname: "/player", params: { url, title, live: "1", ...(withServers && match && matchPlayable.length > 1 ? { servers: JSON.stringify(matchPlayable.map((channel) => ({ name: channel.name, url: channel.url, tag: channel.tag, scheme: channel.scheme, api: channel.api, tokenApi: channel.tokenApi, drm: channel.drm }))) } : {}) } });
   const openFeedStream = (url: string, title: string) => {
-    const list = (feedChannels.data ?? []).filter((channel) => !channel.drm && channel.alive !== false).map((channel) => ({ name: channel.name, url: channel.url, tag: channel.tag }));
+    const list = (feedChannels.data ?? []).map((channel) => ({ name: channel.name, url: channel.url, tag: channel.tag, scheme: channel.scheme, api: channel.api, tokenApi: channel.tokenApi, drm: channel.drm }));
     return url && router.push({ pathname: "/player", params: { url, title, live: "1", ...(feedEvent?.links ? { eventLink: feedEvent.links } : {}), ...(list.length > 1 ? { servers: JSON.stringify(list) } : {}) } });
   };
-  const feedPlayable = (feedChannels.data ?? []).filter((channel) => !channel.drm);
+  const feedPlayable = feedChannels.data ?? [];
 
   const statPeriod = stats.data?.find((period) => period.label === "Full time") ?? stats.data?.[stats.data.length - 1];
 
@@ -145,10 +146,10 @@ export default function MatchCentreScreen() {
               <>
                 <SectionHeader title="Watch live" action={`${feedPlayable.length} server${feedPlayable.length === 1 ? "" : "s"}`} />
                 {feedPlayable.map((channel, index) => (
-                  <Pressable key={`${channel.url}-${index}`} disabled={channel.alive === false} onPress={() => openFeedStream(channel.url, `${match?.team1.name} v ${match?.team2.name}`)} style={({ pressed }) => [{ marginHorizontal: 16, marginBottom: 10, padding: 14, borderRadius: 16, backgroundColor: CINEMAX.surfaceRaised, flexDirection: "row", alignItems: "center", gap: 12 }, pressed && { opacity: 0.72 }, channel.alive === false && { opacity: 0.45 }]}>
+                  <Pressable key={`${channel.url}-${index}`} onPress={() => openFeedStream(channel.url, `${match?.team1.name} v ${match?.team2.name}`)} style={({ pressed }) => [{ marginHorizontal: 16, marginBottom: 10, padding: 14, borderRadius: 16, backgroundColor: CINEMAX.surfaceRaised, flexDirection: "row", alignItems: "center", gap: 12 }, pressed && { opacity: 0.72 }]}>
                     <View style={{ width: 38, height: 38, borderRadius: 13, backgroundColor: CINEMAX.surfaceRaised, alignItems: "center", justifyContent: "center" }}><Icon name="play-arrow" size={20} color={CINEMAX.onAccent} /></View>
                     <Text style={{ color: CINEMAX.white, fontWeight: "800", flex: 1 }}>{channel.name || `Server ${index + 1}`}</Text>
-                    {channel.alive === false ? <View style={{ paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8, backgroundColor: CINEMAX.surface }}><Text style={{ color: CINEMAX.muted, fontSize: 10, fontWeight: "900" }}>NOT RESPONDING</Text></View> : channel.tag ? <View style={{ paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8, backgroundColor: CINEMAX.surface }}><Text style={{ color: CINEMAX.white, fontSize: 10, fontWeight: "900" }}>{channel.tag}</Text></View> : null}
+                    {channel.tag ? <View style={{ paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8, backgroundColor: CINEMAX.surface }}><Text style={{ color: CINEMAX.white, fontSize: 10, fontWeight: "900" }}>{channel.tag}</Text></View> : null}
                     <Icon name="chevron-right" size={22} color={CINEMAX.muted} />
                   </Pressable>
                 ))}

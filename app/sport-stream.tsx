@@ -5,7 +5,7 @@ import { ScaledText as Text } from "@/components/scaled-text";
 
 import { AppHeader, Chip, CINEMAX, EmptyState, Icon, ScreenShell , SkeletonRows, ErrorState } from "@/components/cinemax";
 import type { SportEvent } from "@shared/live";
-import { trpc } from "@/lib/trpc";
+import { useStreamEvents } from "@/lib/sport-channels";
 
 type StatusFilter = "all" | "live" | "upcoming" | "finished";
 
@@ -15,7 +15,7 @@ function eventTitle(event: SportEvent): string {
 
 export default function SportStreamScreen() {
   const router = useRouter();
-  const query = trpc.sports.events.useQuery(undefined, { staleTime: 60_000, refetchInterval: 60_000 });
+  const query = useStreamEvents();
   const events = query.data ?? [];
   const [category, setCategory] = useState("All");
   const [status, setStatus] = useState<StatusFilter>("all");

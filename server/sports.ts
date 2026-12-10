@@ -1,10 +1,15 @@
 import crypto from "node:crypto";
 import type { H2HGroup, MatchEventItem, MatchFlowItem, MatchLineup, MatchStatPeriod, SportChannel, SportClip, SportEvent, SportMatch, SportMatchGroup, SportMatchPage, SportTeam, SportsData, StandingGroup, TeamLineup } from "../shared/live";
+import { extractFeedList, normalizeStreamHost, parseSportChannel, parseSportEvent, remapStreamUrl, sortSportChannels } from "../shared/sports-stream";
 
 const API = "https://h5-sport-api.aoneroom.com";
 const SITE = "https://goalnivo.com";
 const BFF = "/wefeed-h5api-bff";
-const STREAM_HOST = "https://hsueuekaiwhhe.shop/";
+// Stream-feed host: overridable via SPORT_STREAM_HOST so a host rotation
+// is a redeploy/env change, not a code change. Old hosts in stored links
+// are remapped to this host (see shared/sports-stream). The app also reads
+// the host from the update manifest (cinemax-update.json sportsStreamHost).
+const STREAM_HOST = normalizeStreamHost(process.env.SPORT_STREAM_HOST);
 const USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36";
 const AES_KEY = Buffer.from("M8mkKlNL75K4nl15", "utf8");
 const AES_IV = Buffer.from("kN7m5Kl1pN5nk4xK", "utf8");
@@ -70,41 +75,13 @@ function image(value: Record<string, unknown> | undefined, ...keys: string[]): s
 function team(value: unknown): SportTeam { const item = value && typeof value === "object" ? value as Record<string, unknown> : {}; return { id: text(item.id), name: text(item.name), abbreviation: text(item.abbreviation), avatar: image(item, "avatar", "avator", "iconUrl"), score: text(item.score) }; }
 function clip(value: unknown): SportClip | null { const item = value && typeof value === "object" ? value as Record<string, unknown> : {}; const url = text(item.path); if (!url) return null; return { id: text(item.id), title: text(item.title), url, cover: image(item, "cover"), source: text(item.source), matchId: text(item.matchId), durationSec: number(item.duration) }; }
 function clips(value: unknown): SportClip[] { return Array.isArray(value) ? value.map(clip).filter((item): item is SportClip => Boolean(item)) : []; }
-function sportChannel(value: unknown): SportChannel | null {
-  const item = value && typeof value === "object" ? value as Record<string, unknown> : {};
-  // Two item shapes exist in the wild: aggregate matches use {title, path},
-  // stream-list files use {name, link, scheme, api, linkTag, colorHex} where
-  // link may carry "|Header=Value" suffixes the player/downloads understand.
-  const raw = text(item.path) || text(item.link);
-  if (!raw || raw.includes("no_link")) return null;
-  let url = raw.split("|", 1)[0].trim();
-  let playable = false;
-  try {
-    const parsed = new URL(url);
-    const nested = parsed.searchParams.get("url") || parsed.searchParams.get("playUrl") || parsed.searchParams.get("videoUrl") || parsed.searchParams.get("src");
-    if (nested?.includes(".m3u8")) { url = nested.split("|", 1)[0].trim(); playable = true; }
-    else playable = parsed.pathname.endsWith(".m3u8") || parsed.pathname.endsWith(".mpd");
-  } catch { playable = false; }
-  if (!playable) return null;
-  return {
-    name: text(item.title) || text(item.name) || "Live stream",
-    url: raw,
-    scheme: text(item.scheme),
-    api: text(item.api),
-    tokenApi: text(item.tokenApi),
-    tag: text(item.linkTag) || text(item.tag),
-    colorHex: text(item.colorHex),
-    drm: url.endsWith(".mpd"),
-    alive: null,
-  };
-}
+const sportChannel = parseSportChannel;
 function match(value: unknown): SportMatch | null { const item = value && typeof value === "object" ? value as Record<string, unknown> : {}; const id = text(item.id); if (!id) return null; const startTime = epoch(item.startTime); let endTime = epoch(item.endTime); if (!endTime && startTime) endTime = startTime + 10_800_000; const channels = Array.isArray(item.playSource) ? item.playSource.map(sportChannel).filter((item): item is SportChannel => Boolean(item)) : []; const status = text(item.status); const statusLive = text(item.statusLive); const ended = status === "MatchEnded" || (endTime > 0 && Date.now() >= endTime); const live = !ended && (!startTime || Date.now() >= startTime) && (status === "MatchIng" || statusLive === "Living"); return { id, status, statusLive, playType: text(item.playType), playPath: text(item.playPath), league: text(item.league), leagueId: text(item.leagueId), round: text(item.matchRound), season: text(item.season), result: text(item.matchResult), startTime, endTime, team1: team(item.team1), team2: team(item.team2), channels, highlights: clips(item.highlights), replays: clips(item.replay), live, ended, hasLiveVideo: !ended && text(item.playType) === "PlayTypeVideo" && (text(item.playPath).includes(".m3u8") || channels.length > 0) }; }
 
 function restoreAlphabet(value: string): string { const source = "fFgGjJkKaApPbBmMoOzZeEnNcCdDrRqQtTvVuUxXhHiIwWyYlLsS"; const target = "aAbBcCdDeEfFgGhHiIjJkKlLmMnNoOpPqQrRsStTuUvVwWxXyYzZ"; return [...value].map((char) => { const index = source.indexOf(char); return index >= 0 && index < 52 ? target[index] : char; }).join(""); }
 function decodeFeed(value: string): string { const trimmed = value.trim(); if (trimmed.startsWith("{") || trimmed.startsWith("[")) return trimmed; try { const decipher = crypto.createDecipheriv("aes-128-cbc", AES_KEY, AES_IV); return Buffer.concat([decipher.update(Buffer.from(restoreAlphabet(trimmed), "base64")), decipher.final()]).toString("utf8").trim(); } catch { return trimmed; } }
-function parseEvent(value: unknown, index: number): SportEvent | null { const wrapper = value && typeof value === "object" ? value as Record<string, unknown> : {}; if (wrapper.visible === false) return null; let item: Record<string, unknown> = wrapper; const rawEvent = text(wrapper.event); if (rawEvent.startsWith("{|")) { try { item = JSON.parse(`{${rawEvent.slice(2)}`) as Record<string, unknown>; } catch { /* Try wrapper fields. */ } } else if (rawEvent.startsWith("{")) { try { item = JSON.parse(rawEvent) as Record<string, unknown>; } catch { /* Try wrapper fields. */ } } const startMs = parseEventTime(text(item.date), text(item.time)); const endMs = text(item.end_date) && text(item.end_time) ? parseEventTime(text(item.end_date), text(item.end_time)) : 0; const ended = endMs > 0 && Date.now() >= endMs; return { id: text(item.id) || text(item.eventId) || String(index), category: text(item.category) || "Other", name: text(item.eventName), teamA: text(item.teamAName), teamB: text(item.teamBName), teamAFlag: text(item.teamAFlag), teamBFlag: text(item.teamBFlag), logo: text(item.eventLogo), date: text(item.date), time: text(item.time), endDate: text(item.end_date), endTime: text(item.end_time), links: text(item.links), linkNames: Array.isArray(item.link_names) ? item.link_names.map(text) : [], streamCount: 0, startMs, endMs, live: !ended && startMs > 0 && Date.now() >= startMs && (!endMs || Date.now() < endMs), ended }; }
-function parseEventTime(date: string, time: string): number { if (!date) return 0; const parsed = Date.parse(`${date} ${time || "23:59"} UTC`); return Number.isFinite(parsed) ? parsed : 0; }
-async function streamEvents(): Promise<SportEvent[]> { const response = await request(`${STREAM_HOST}events.txt`, { headers: { accept: "application/json, text/plain, */*", "user-agent": "Movie Room Android" } }); const body = decodeFeed(await response.text()); const parsed = JSON.parse(body) as unknown; const list = Array.isArray(parsed) ? parsed : parsed && typeof parsed === "object" ? ((parsed as Record<string, unknown>).events ?? (parsed as Record<string, unknown>).data ?? (parsed as Record<string, unknown>).items ?? (parsed as Record<string, unknown>).results) : []; const events = Array.isArray(list) ? list.map(parseEvent).filter((item): item is SportEvent => Boolean(item)) : []; await Promise.all(events.map(async (event) => { if (!event.links) return; try { const channels = await eventChannels(event.links, false); const playable = channels.filter((channel) => !channel.drm); event.streamCount = playable.length; event.linkNames = playable.map((channel) => channel.name); } catch { /* Counts are decorative; the picker refetches. */ } })); return events; }
+const parseEvent = parseSportEvent;
+async function streamEvents(): Promise<SportEvent[]> { const response = await request(`${STREAM_HOST}events.txt`, { headers: { accept: "application/json, text/plain, */*", "user-agent": "Movie Room Android" } }); const body = decodeFeed(await response.text()); const parsed = JSON.parse(body) as unknown; const list = extractFeedList(parsed, ["events", "data", "items", "results"]); const events = list.map((item, index) => parseEvent(item, index)).filter((item): item is SportEvent => Boolean(item)); await Promise.all(events.map(async (event) => { if (!event.links) return; try { const channels = await eventChannels(event.links, false); const playable = channels.filter((channel) => !channel.drm); event.streamCount = playable.length; event.linkNames = playable.map((channel) => channel.name); } catch { /* Counts are decorative; the picker refetches. */ } })); return events; }
 
 export async function sportsHome(): Promise<SportsData> { const aggregate = await sportGet("/sport/aggregate-v2", { sportType: "football" }); let highlights = clips(aggregate.highlightList); try { const banner = await sportGet("/sport/highlight-banner", { sportType: "football" }); const seen = new Set(highlights.map((item) => item.id)); highlights = [...highlights, ...clips(banner.bannerList).filter((item) => !seen.has(item.id))]; } catch { /* Banner is optional. */ } const matches = Array.isArray(aggregate.latestMatchList) ? aggregate.latestMatchList.map(match).filter((item): item is SportMatch => Boolean(item)) : []; let events: SportEvent[] = []; try { events = await streamEvents(); } catch { /* The GoalNivo aggregate remains usable without the stream feed. */ } return { events, matches, highlights, replays: clips(aggregate.replayList) }; }
 export async function sportsEvents(): Promise<SportEvent[]> {
@@ -333,11 +310,11 @@ async function probeChannel(channel: SportChannel): Promise<boolean> {
 export async function eventChannels(link: string, probe = true): Promise<SportChannel[]> {
   if (!link) return [];
   try {
-    const url = link.startsWith("http") ? link : `${STREAM_HOST}${link.replace(/^\//, "")}`;
+    const url = remapStreamUrl(link, STREAM_HOST);
     const response = await request(url, { headers: { accept: "application/json, text/plain, */*", "user-agent": "Movie Room Android" } });
     const body = JSON.parse(decodeFeed(await response.text())) as unknown;
-    const list = Array.isArray(body) ? body : body && typeof body === "object" ? ((body as Record<string, unknown>).links ?? (body as Record<string, unknown>).data ?? (body as Record<string, unknown>).items ?? (body as Record<string, unknown>).results) : [];
-    const channels = Array.isArray(list) ? list.map(sportChannel).filter((item): item is SportChannel => Boolean(item)) : [];
+    const list = extractFeedList(body, ["links", "data", "items", "results"]);
+    let channels = list.map(sportChannel).filter((item): item is SportChannel => Boolean(item));
     if (probe) {
       // Verify the playable (non-DRM) playlists actually answer, then sort
       // working servers first and DRM-locked ones last, so the app can show
@@ -345,7 +322,7 @@ export async function eventChannels(link: string, probe = true): Promise<SportCh
       await Promise.all(channels.map(async (channel) => {
         if (!channel.drm) channel.alive = await probeChannel(channel);
       }));
-      channels.sort((a, b) => Number(b.alive === true) - Number(a.alive === true) || Number(a.drm) - Number(b.drm));
+      channels = sortSportChannels(channels);
     }
     return channels;
   } catch { return []; }

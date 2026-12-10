@@ -8,6 +8,7 @@ import { AppHeader, Chip, CINEMAX, EmptyState, Icon, ScreenShell, SectionHeader 
 import type { SportClip, SportEvent, SportMatch } from "@shared/live";
 import type { NewsArticle } from "@shared/content";
 import { trpc } from "@/lib/trpc";
+import { useStreamEvents } from "@/lib/sport-channels";
 
 type Tab = "matches" | "highlights" | "replays" | "news";
 
@@ -30,6 +31,9 @@ export default function SportsScreen() {
   const [leagueFilter, setLeagueFilter] = useState("All");
   const query = trpc.sports.home.useQuery(undefined, { staleTime: 60_000, refetchInterval: 60_000 });
   const data = query.data;
+  // Stream events come from the phone first; server copy is the fallback.
+  const streamEvents = useStreamEvents();
+  const feedEvents = streamEvents.data?.length ? streamEvents.data : (data?.events ?? []);
   const dayRange = useMemo(() => {
     const start = new Date();
     start.setHours(0, 0, 0, 0);
@@ -127,10 +131,10 @@ export default function SportsScreen() {
                 {group.matches.slice(0, 20).map(matchRow)}
               </View>
             )) : !dayMatches.isLoading && !dayMatches.isError ? <EmptyState icon="sports-soccer" title="No matches this day" detail="Try another date, or check the live stream events below." /> : null}
-            {data?.events.length ? (
+            {feedEvents.length ? (
               <>
                 <SectionHeader title="Live stream events" action="See all" onPress={() => router.push("/sport-stream")} />
-                {data.events.slice(0, 8).map((event) => (
+                {feedEvents.slice(0, 8).map((event) => (
                   <Pressable key={event.id} onPress={() => event.links && router.push({ pathname: "/sports-event" as never, params: { link: event.links, title: event.teamA && event.teamB ? `${event.teamA} v ${event.teamB}` : event.name || event.category } })} style={({ pressed }) => [{ marginHorizontal: 16, marginBottom: 10, padding: 14, borderRadius: 16, backgroundColor: CINEMAX.surfaceRaised, flexDirection: "row", alignItems: "center", gap: 12 }, pressed && { opacity: 0.72 }]}>
                     <View style={{ width: 38, height: 38, borderRadius: 13, backgroundColor: CINEMAX.surfaceRaised, alignItems: "center", justifyContent: "center" }}><Icon name="sports-soccer" size={20} color={CINEMAX.onAccent} /></View>
                     <View style={{ flex: 1 }}>

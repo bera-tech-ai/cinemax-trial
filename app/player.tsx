@@ -14,6 +14,11 @@ import { listDownloads } from "@/lib/downloads";
 import type { DownloadRecord } from "@/lib/downloads";
 import { useMovieDetail, useMoviePlayback } from "@/lib/moviebox-client";
 import { trpc } from "@/lib/trpc";
+import { refetchSportChannels, useSportChannels } from "@/lib/sport-channels";
+import { nextUntriedServer } from "@shared/sports-stream";
+import { CinemaxLivePlayerView, isLivePlayerSupported } from "@/modules/cinemax-live-player";
+
+type LiveServer = { name: string; url: string; tag?: string; scheme?: string; api?: string; tokenApi?: string; drm?: boolean };
 import { dataSaverActive, getPrefs, type AppPrefs } from "@/lib/prefs";
 import { shareTitle, shareTitleWhatsApp } from "@/lib/share";
 import type { MovieStream, MovieSubtitle } from "@shared/moviebox";
@@ -106,12 +111,35 @@ export default function PlayerScreen() {
   // channel file (events feed). Switching swaps the URL in place.
   const passedServers = useMemo(() => {
     try {
-      const parsedServers = JSON.parse(String(servers ?? "[]")) as { name: string; url: string; tag?: string }[];
+      const parsedServers = JSON.parse(String(servers ?? "[]")) as LiveServer[];
       return Array.isArray(parsedServers) ? parsedServers.filter((item) => item && item.url) : [];
     } catch { return []; }
   }, [servers]);
-  const eventChannelsQuery = trpc.sports.channels.useQuery({ link: String(eventLink ?? "") }, { enabled: isLive && Boolean(eventLink) && !passedServers.length });
-  const serverList = useMemo(() => passedServers.length ? passedServers : (eventChannelsQuery.data ?? []).filter((channel) => !channel.drm && channel.alive !== false).map((channel) => ({ name: channel.name, url: channel.url, tag: channel.tag })), [passedServers, eventChannelsQuery.data]);
+  // Phone-direct channel list (server fallback). Probe-failed channels stay
+  // in the list: the phone may play what a datacenter probe could not.
+  const eventChannelsQuery = useSportChannels(String(eventLink ?? ""), isLive && !passedServers.length);
+  const [extraServers, setExtraServers] = useState<LiveServer[]>([]);
+  const serverList = useMemo(() => {
+    const base: LiveServer[] = passedServers.length ? passedServers : (eventChannelsQuery.data ?? []).map((channel) => ({ name: channel.name, url: channel.url, tag: channel.tag, scheme: channel.scheme, api: channel.api, tokenApi: channel.tokenApi, drm: channel.drm }));
+    const seen = new Set(base.map((server) => server.url));
+    return [...base, ...extraServers.filter((server) => !seen.has(server.url))];
+  }, [passedServers, eventChannelsQuery.data, extraServers]);
+  const utils = trpc.useUtils();
+  // Auto-failover bookkeeping: every URL tried this session, switch count,
+  // and whether the channel file has already been refetched once.
+  const triedUrlsRef = useRef<Set<string>>(new Set());
+  const failoverAttemptsRef = useRef(0);
+  const failoverRefetchedRef = useRef(false);
+  const failoverBusyRef = useRef(false);
+  const serverListRef = useRef(serverList);
+  useEffect(() => { serverListRef.current = serverList; }, [serverList]);
+  const [failoverMessage, setFailoverMessage] = useState("");
+  const [failoverExhausted, setFailoverExhausted] = useState(false);
+  // Live sports plays through the native Media3 player on Android (HLS +
+  // DRM DASH); expo-video keeps movies/drama and non-Android live.
+  const useNativeLive = isLive && isLivePlayerSupported();
+  const [nativePlaying, setNativePlaying] = useState(true);
+  const [nativeVolume, setNativeVolume] = useState(1);
   const [serverUrl, setServerUrl] = useState("");
   const playback = useMoviePlayback({ subjectId: id, detailPath: String(detailPath ?? ""), season: seasonNumber, episode: episodeNumber }, { enabled: Boolean(id) && !directRaw, retry: 2, staleTime: 0, refetchOnMount: "always" });
   const streams: MovieStream[] = useMemo(() => playback.data?.streams ?? [], [playback.data?.streams]);
@@ -132,13 +160,58 @@ export default function PlayerScreen() {
   const lastProgressSave = useRef(0);
   const activeStreamIndex = selectedStream ?? preferredStream?.index ?? 0;
   const selectedUrl = (isLive && serverUrl) || directRaw || streams[activeStreamIndex]?.url || "";
+  const currentLiveServer = serverList.find((server) => server.url === selectedUrl);
+  const selectedUrlRef = useRef(selectedUrl);
+  useEffect(() => { selectedUrlRef.current = selectedUrl; }, [selectedUrl]);
+
+  // Live auto-failover: on a playback error, refetch the event's channel
+  // file once (phone-direct, server fallback), then walk to the next
+  // untried server until one plays or the list/budget runs out. Tried URLs
+  // are never retried automatically, so this cannot loop. Each server URL
+  // carries its own "|Header=Value" suffixes, honoured by splitStreamOptions.
+  const handleLiveError = useCallback(async () => {
+    if (failoverBusyRef.current) return;
+    failoverBusyRef.current = true;
+    try {
+      if (selectedUrlRef.current) triedUrlsRef.current.add(selectedUrlRef.current);
+      let next = nextUntriedServer(serverListRef.current, triedUrlsRef.current, failoverAttemptsRef.current);
+      if (!next && eventLink && !failoverRefetchedRef.current) {
+        failoverRefetchedRef.current = true;
+        setFailoverMessage("Trying another server…");
+        const fresh = await refetchSportChannels(String(eventLink), (link) => utils.client.sports.channels.query({ link })).catch(() => []);
+        const freshServers: LiveServer[] = fresh.map((channel) => ({ name: channel.name, url: channel.url, tag: channel.tag, scheme: channel.scheme, api: channel.api, tokenApi: channel.tokenApi, drm: channel.drm }));
+        if (freshServers.length) {
+          setExtraServers(freshServers);
+          const merged = [...serverListRef.current];
+          for (const server of freshServers) if (!merged.some((entry) => entry.url === server.url)) merged.push(server);
+          serverListRef.current = merged;
+          next = nextUntriedServer(merged, triedUrlsRef.current, failoverAttemptsRef.current);
+        }
+      }
+      if (next) {
+        failoverAttemptsRef.current += 1;
+        triedUrlsRef.current.add(next.url);
+        setFailoverMessage(`Trying another server… ${next.name}`);
+        setFailoverExhausted(false);
+        setPlayerError(false);
+        setPlayerReady(false);
+        setServerUrl(next.url);
+      } else {
+        setFailoverMessage("");
+        setFailoverExhausted(true);
+        setPlayerError(true);
+      }
+    } finally {
+      failoverBusyRef.current = false;
+    }
+  }, [eventLink, utils]);
   const parsed = useMemo(() => splitStreamOptions(selectedUrl || routeOptions), [selectedUrl, routeOptions]);
   const streamUrl = parsed.url;
   const options = useMemo(() => ({ ...parsed.options, ...splitStreamOptions(routeOptions).options }), [parsed.options, routeOptions]);
   const mediaSourceUrl = streamUrl && Platform.OS === "web" && isProxyableHost(streamUrl) ? `${getApiBaseUrl()}/api/media-proxy?url=${encodeURIComponent(streamUrl)}` : streamUrl;
   const localMedia = /^(file|content):/i.test(mediaSourceUrl);
   const headers = localMedia || Platform.OS === "web" ? undefined : { Referer: options.referer || PLAYER_REFERER, Origin: options.origin || (options.referer || PLAYER_REFERER).replace(/\/$/, ""), ...(options.cookie ? { Cookie: options.cookie } : {}), "User-Agent": options["user-agent"] || PLAYER_USER_AGENT };
-  const playerSource = mediaSourceUrl ? { uri: mediaSourceUrl, headers, contentType: contentTypeFor(streamUrl), useCaching: Platform.OS !== "web" && !isLive, metadata: { title: String(title ?? "Cinemax"), artist: "Cinemax" } } : null;
+  const playerSource = mediaSourceUrl && !useNativeLive ? { uri: mediaSourceUrl, headers, contentType: contentTypeFor(streamUrl), useCaching: Platform.OS !== "web" && !isLive, metadata: { title: String(title ?? "Cinemax"), artist: "Cinemax" } } : null;
   const player = useVideoPlayer(playerSource, (instance) => { instance.timeUpdateEventInterval = 0.25; if (mediaSourceUrl) instance.play(); });
   const selectedSubtitle = subtitleList.find((item) => (item.code || item.language) === subtitleKey);
   // Subtitle files are fetched through the Cinemax server whenever one is
@@ -281,9 +354,12 @@ export default function PlayerScreen() {
       if (status === "readyToPlay") {
         setPlayerReady(true);
         setPlayerError(false);
+        setFailoverMessage("");
+        setFailoverExhausted(false);
         if (lastPosition.current > 0 && player.currentTime < 1) player.currentTime = lastPosition.current;
       } else if (status === "error") {
-        setPlayerError(true);
+        if (isLive) void handleLiveError();
+        else setPlayerError(true);
       }
     });
     const timeSubscription = player.addListener("timeUpdate", ({ currentTime }) => {
@@ -300,7 +376,7 @@ export default function PlayerScreen() {
       void saveProgress({ id, title: displayTitle, cover: String(cover ?? ""), detailPath: String(detailPath ?? ""), isSeries: seasonNumber > 0, season: seasonNumber, episode: episodeNumber, position: finished ? duration : currentTime, duration, percent: finished ? 100 : Math.round((currentTime / duration) * 100) });
     });
     return () => { statusSubscription.remove(); timeSubscription.remove(); };
-  }, [id, title, detailPath, seasonNumber, episodeNumber, isLive, player, mediaSourceUrl, cues]);
+  }, [id, title, detailPath, seasonNumber, episodeNumber, isLive, player, mediaSourceUrl, cues, handleLiveError]);
 
   const saveOnExit = () => {
     const duration = player.duration || 0;
@@ -498,10 +574,12 @@ export default function PlayerScreen() {
   }, [streamUrl]);
 
   const togglePlay = useCallback(() => {
-    if (player.playing) player.pause();
+    if (useNativeLive) {
+      setNativePlaying((playing) => !playing);
+    } else if (player.playing) player.pause();
     else player.play();
     pokeControls();
-  }, [player, pokeControls]);
+  }, [player, pokeControls, useNativeLive]);
 
   const seekBy = useCallback((delta: number) => {
     const duration = player.duration || 0;
@@ -539,6 +617,7 @@ export default function PlayerScreen() {
     if (kind === "volume") {
       volumeLevel.current = value;
       player.volume = value;
+      setNativeVolume(value);
       setIndicator({ kind, value, text: `Volume ${Math.round(value * 100)}%` });
     } else {
       brightnessLevel.current = value;
@@ -739,7 +818,7 @@ export default function PlayerScreen() {
           label: channel.name,
           detail: channel.tag || undefined,
           active: (serverUrl || directRaw) === channel.url,
-          onPress: () => { setPlayerReady(false); setPlayerError(false); setServerUrl(channel.url); setPanel(null); pokeControls(); },
+          onPress: () => { failoverAttemptsRef.current = 0; setFailoverMessage(""); setFailoverExhausted(false); setPlayerReady(false); setPlayerError(false); setServerUrl(channel.url); setPanel(null); pokeControls(); },
         });
       });
     } else if (panel === "speed") {
@@ -794,19 +873,44 @@ export default function PlayerScreen() {
         </View>
       ) : streamUrl ? (
         <>
-          <VideoView ref={videoRef} player={player} style={{ width: "100%", height: "100%" }} fullscreenOptions={{ enable: false }} nativeControls={false} allowsPictureInPicture contentFit="contain" />
+          {useNativeLive ? (
+            <CinemaxLivePlayerView
+              style={{ width: "100%", height: "100%" }}
+              playing={nativePlaying}
+              volume={nativeVolume}
+              source={{
+                url: streamUrl,
+                scheme: currentLiveServer?.scheme ?? "",
+                api: currentLiveServer?.api ?? "",
+                tokenApi: currentLiveServer?.tokenApi ?? "",
+                headers: headers ?? {},
+              }}
+              onStatusChange={({ nativeEvent }) => {
+                if (nativeEvent.status === "readyToPlay") {
+                  setPlayerReady(true);
+                  setPlayerError(false);
+                  setFailoverMessage("");
+                  setFailoverExhausted(false);
+                } else if (nativeEvent.status === "playing") setIsPlaying(true);
+                else if (nativeEvent.status === "paused") setIsPlaying(false);
+                else if (nativeEvent.status === "error") void handleLiveError();
+              }}
+            />
+          ) : (
+            <VideoView ref={videoRef} player={player} style={{ width: "100%", height: "100%" }} fullscreenOptions={{ enable: false }} nativeControls={false} allowsPictureInPicture contentFit="contain" />
+          )}
           {/* Gesture layer: taps toggle the bars, double-taps skip, swipes scrub / set brightness & volume. */}
           <View {...gestureHandlers.panHandlers} style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, zIndex: 5 }} />
           {!playerReady && !playerError ? (
             <View pointerEvents="none" style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(0,0,0,0.68)", zIndex: 6 }}>
               <ActivityIndicator color={CINEMAX.red} size="large" />
-              <Text style={{ color: "#FFFFFF", fontSize: 12, fontWeight: "800", marginTop: 10 }}>Loading video…</Text>
+              <Text style={{ color: "#FFFFFF", fontSize: 12, fontWeight: "800", marginTop: 10, textAlign: "center", paddingHorizontal: 18 }}>{failoverMessage || "Loading video…"}</Text>
             </View>
           ) : null}
           {playerError ? (
             <View pointerEvents="none" style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(0,0,0,0.76)", padding: 18, zIndex: 6 }}>
               <ActivityIndicator color={CINEMAX.red} size="small" />
-              <Text style={{ color: "#FFFFFF", fontSize: 12, fontWeight: "800", marginTop: 9, textAlign: "center" }}>The stream is taking longer than expected.</Text>
+              <Text style={{ color: "#FFFFFF", fontSize: 12, fontWeight: "800", marginTop: 9, textAlign: "center" }}>{failoverExhausted ? "No server is playing right now. Try the Servers list, or come back in a few minutes." : "The stream is taking longer than expected."}</Text>
             </View>
           ) : null}
           {/* Double-tap seek flashes */}

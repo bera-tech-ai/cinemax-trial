@@ -3,15 +3,18 @@ import { Pressable, ScrollView, View } from "react-native";
 import { ScaledText as Text } from "@/components/scaled-text";
 
 import { AppHeader, CINEMAX, EmptyState, Icon, ScreenShell, SkeletonRows , ErrorState } from "@/components/cinemax";
-import { trpc } from "@/lib/trpc";
+import { useSportChannels } from "@/lib/sport-channels";
 
 export default function SportsEventScreen() {
   const router = useRouter();
   const { link, title } = useLocalSearchParams<{ link?: string; title?: string }>();
-  const query = trpc.sports.channels.useQuery({ link: String(link ?? "") }, { enabled: Boolean(link) });
+  // Phone-direct first (residential IP), server fallback. A failed probe
+  // only orders the list — channels are never disabled, the phone tries.
+  const query = useSportChannels(String(link ?? ""));
   const allChannels = query.data ?? [];
-  // DRM-locked feeds can never play in the app — don't offer them at all.
-  const channels = allChannels.filter((channel) => !channel.drm);
+  // DRM feeds play through the native live player, so every channel is
+  // offered; working HLS is listed first, DRM after (see sortSportChannels).
+  const channels = allChannels;
   return (
     <ScreenShell>
       <AppHeader title={String(title ?? "Sports event")} showBack />
@@ -27,21 +30,17 @@ export default function SportsEventScreen() {
         {query.isLoading ? <SkeletonRows count={3} /> : null}
         {query.isError ? <ErrorState title="Channels unavailable" detail="Check your connection and try again." onRetry={() => void query.refetch()} /> : null}
         {channels.map((channel) => (
-          <Pressable key={`${channel.name}-${channel.url}`} disabled={channel.alive === false} onPress={() => router.push({ pathname: "/player", params: { url: channel.url, title: `${title ?? "Sports event"} · ${channel.name}`, live: "1", eventLink: String(link ?? "") } })} style={({ pressed }) => [{ marginHorizontal: 16, marginTop: 12, padding: 16, borderRadius: 16, backgroundColor: CINEMAX.surface, flexDirection: "row", alignItems: "center", gap: 12 }, pressed && { opacity: 0.72 }, channel.alive === false && { opacity: 0.45 }]}>
-            <Icon name="format-list-bulleted" size={22} color={channel.alive === false ? CINEMAX.muted : CINEMAX.white} />
+          <Pressable key={`${channel.name}-${channel.url}`} onPress={() => router.push({ pathname: "/player", params: { url: channel.url, title: `${title ?? "Sports event"} · ${channel.name}`, live: "1", eventLink: String(link ?? ""), servers: JSON.stringify(channels.map((entry) => ({ name: entry.name, url: entry.url, tag: entry.tag, scheme: entry.scheme, api: entry.api, tokenApi: entry.tokenApi, drm: entry.drm }))) } })} style={({ pressed }) => [{ marginHorizontal: 16, marginTop: 12, padding: 16, borderRadius: 16, backgroundColor: CINEMAX.surface, flexDirection: "row", alignItems: "center", gap: 12 }, pressed && { opacity: 0.72 }]}>
+            <Icon name="format-list-bulleted" size={22} color={CINEMAX.white} />
             <Text style={{ color: CINEMAX.white, fontWeight: "800", flex: 1 }}>{channel.name}</Text>
-            {channel.alive === false ? (
-              <View style={{ paddingHorizontal: 9, paddingVertical: 4, borderRadius: 9, backgroundColor: CINEMAX.surfaceRaised }}>
-                <Text style={{ color: CINEMAX.muted, fontSize: 10, fontWeight: "900" }}>NOT RESPONDING</Text>
-              </View>
-            ) : channel.tag ? (
+            {channel.tag ? (
               <View style={{ paddingHorizontal: 9, paddingVertical: 4, borderRadius: 9, backgroundColor: CINEMAX.surfaceRaised }}>
                 <Text style={{ color: CINEMAX.white, fontSize: 10, fontWeight: "900" }}>{channel.tag}</Text>
               </View>
             ) : null}
           </Pressable>
         ))}
-        {!query.isLoading && !query.isError && !channels.length ? <EmptyState icon="live-tv" title="No playable channels" detail={allChannels.length ? "This event only has locked (DRM) feeds right now, which the app cannot play yet." : "This event currently has no playable feeds. Streams usually appear close to the start time."} /> : null}
+        {!query.isLoading && !query.isError && !channels.length ? <EmptyState icon="live-tv" title="No playable channels" detail="This event currently has no playable feeds. Streams usually appear close to the start time." /> : null}
       </ScrollView>
     </ScreenShell>
   );
