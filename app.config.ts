@@ -62,7 +62,7 @@ const publicRuntime = {
 const config: ExpoConfig = {
   name: env.appName,
   slug: env.appSlug,
-  version: "1.3.16",
+  version: "1.3.17",
   extra: {
     ...publicRuntime,
     eas: {
@@ -91,7 +91,7 @@ const config: ExpoConfig = {
     package: env.androidPackage,
     // Firebase (FCM) client config for OneSignal push delivery.
     googleServicesFile: "./google-services.json",
-    versionCode: 20,
+    versionCode: 21,
     permissions: ["POST_NOTIFICATIONS", "android.permission.DOWNLOAD_WITHOUT_NOTIFICATION", "WAKE_LOCK", "FOREGROUND_SERVICE", "FOREGROUND_SERVICE_MEDIA_PLAYBACK", "FOREGROUND_SERVICE_DATA_SYNC", "REQUEST_INSTALL_PACKAGES"],
     intentFilters: [
       {
@@ -106,13 +106,12 @@ const config: ExpoConfig = {
         category: ["BROWSABLE", "DEFAULT"],
       },
       {
-        // Share links: cinemax://drama/<seriesId>/<episode>
+        // Share links: cinemax://drama/<seriesId>/<episode> and
+        // cinemax://movie/<subjectId> from the Save landing pages.
         action: "VIEW",
         data: [
-          {
-            scheme: "cinemax",
-            host: "drama",
-          },
+          { scheme: "cinemax", host: "drama" },
+          { scheme: "cinemax", host: "movie" },
         ],
         category: ["BROWSABLE", "DEFAULT"],
       },
@@ -167,6 +166,8 @@ const config: ExpoConfig = {
         android: {
           buildArchs: ["armeabi-v7a", "arm64-v8a"],
           minSdkVersion: 24,
+          enableProguardInReleaseBuilds: true,
+          enableShrinkResourcesInReleaseBuilds: true,
         },
       },
     ],

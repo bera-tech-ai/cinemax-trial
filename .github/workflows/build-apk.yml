@@ -34,20 +34,32 @@ jobs:
           EXPO_PUBLIC_API_BASE_URL: "https://cinemax-tria-jmbmav4k.manus.space"
         run: npx expo prebuild --platform android --no-install --clean
 
-      - name: Build release APK
+      - name: Build arm64 release APK (primary download)
         working-directory: android
-        run: ./gradlew assembleRelease --no-daemon
+        run: ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a
+
+      - name: Stage arm64 APK
+        run: cp android/app/build/outputs/apk/release/app-release.apk app-release.apk
+
+      - name: Build universal release APK (fallback)
+        working-directory: android
+        run: ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=armeabi-v7a,arm64-v8a
+
+      - name: Stage universal APK
+        run: cp android/app/build/outputs/apk/release/app-release.apk app-release-universal.apk && ls -lh app-release.apk app-release-universal.apk
 
       - uses: actions/upload-artifact@v4
         with:
           name: cinemax-apk
-          path: android/app/build/outputs/apk/release/app-release.apk
+          path: |
+            app-release.apk
+            app-release-universal.apk
 
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create ui-v22 android/app/build/outputs/apk/release/app-release.apk \
-            --title "Cinemax 1.3.16 — Clearer UI, working subtitles" \
-            --notes "Netflix-clear UI: sharper artwork, Continue Watching with progress, redesigned Downloads, calmer detail page, skeleton loaders. Subtitles now track dialogue line by line in your chosen language." \
-          || gh release upload ui-v22 android/app/build/outputs/apk/release/app-release.apk --clobber
+          gh release create ui-v23 app-release.apk app-release-universal.apk \
+            --title "Cinemax 1.3.17 — Profiles, settings, share everywhere" \
+            --notes "Netflix-clear UI everywhere: player, search, sports, settings. Local profiles (Guest, Kids, family) with switching, optional account later. Share movies and dramas with preview links, calm update popup, New this week, offline subtitles, data saver. app-release.apk is the smaller arm64 build for modern phones; app-release-universal.apk is the fallback for older devices." \
+          || gh release upload ui-v23 app-release.apk app-release-universal.apk --clobber

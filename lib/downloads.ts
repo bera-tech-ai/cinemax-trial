@@ -1,4 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { getPrefs, isWifi } from "./prefs";
 import * as FileSystem from "expo-file-system/legacy";
 import * as Linking from "expo-linking";
 import * as MediaLibrary from "expo-media-library/legacy";
@@ -375,6 +376,8 @@ export async function retryDownload(id: string, onProgress?: (percent: number) =
 
 export async function startEpisodeDownload(input: { subjectId: string; detailPath: string; title: string; seriesTitle?: string; episodeTitle?: string; cover: string; quality: string; season: number; episode: number; url: string; subtitles: MovieSubtitle[]; includeExtras: boolean; onProgress?: (percent: number) => void }): Promise<DownloadRecord> {
   if (!FileSystem.documentDirectory || !input.url) throw new Error("A local download path or playable stream is unavailable.");
+  const prefs = await getPrefs().catch(() => null);
+  if (prefs?.wifiOnlyDownloads && !(await isWifi())) throw new Error("Wi-Fi only downloads is on. Connect to Wi-Fi or turn it off in Settings.");
   if (!isDownloadableStream({ url: input.url })) throw new Error("Choose an MP4 quality for offline download. HLS and DASH streams are playback-only.");
 
   const id = `${input.subjectId}-${input.season}-${input.episode}-${input.quality}`.replace(/[^A-Za-z0-9_-]/g, "_");

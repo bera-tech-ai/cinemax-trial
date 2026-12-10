@@ -1,10 +1,12 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { profileKey } from "./profiles";
 export type SavedTitle = { id: string; title: string; cover: string; backdrop?: string; detailPath?: string; isSeries?: boolean; year?: string; rating?: string; updatedAt: number };
 export type SavedTrack = { id: string; title: string; cover: string; detailPath?: string; artist?: string; genre?: string; country?: string; updatedAt: number };
 export type HistoryItem = SavedTitle & { season: number; episode: number; position: number; duration: number; percent: number };
 const keys = { favorites: "cinemax:favorites", musicFavorites: "cinemax:music-favorites", history: "cinemax:history", progress: "cinemax:progress", settings: "cinemax:settings" } as const;
-async function read<T>(key: string, fallback: T): Promise<T> { try { const raw = await AsyncStorage.getItem(key); return raw ? JSON.parse(raw) as T : fallback; } catch { return fallback; } }
-async function write<T>(key: string, value: T): Promise<void> { await AsyncStorage.setItem(key, JSON.stringify(value)); }
+async function read<T>(key: string, fallback: T): Promise<T> { try { const raw = await AsyncStorage.getItem(key === keys.settings ? key : await profileKey(key)); return raw ? JSON.parse(raw) as T : fallback; } catch { return fallback; } }
+async function write<T>(key: string, value: T): Promise<void> { await AsyncStorage.setItem(key === keys.settings ? key : await profileKey(key), JSON.stringify(value)); }
+export async function clearHistory(): Promise<void> { await write(keys.history, []); await write(keys.progress, {}); }
 export async function listFavorites(): Promise<SavedTitle[]> { return read(keys.favorites, []); }
 export async function toggleFavorite(item: SavedTitle): Promise<boolean> { const list = await listFavorites(); const index = list.findIndex((entry) => entry.id === item.id); if (index >= 0) { list.splice(index, 1); await write(keys.favorites, list); return false; } list.unshift(item); await write(keys.favorites, list.slice(0, 200)); return true; }
 export async function isFavorite(id: string): Promise<boolean> { return (await listFavorites()).some((item) => item.id === id); }

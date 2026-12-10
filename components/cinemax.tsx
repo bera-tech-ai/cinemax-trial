@@ -12,6 +12,7 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { getActiveProfile, subscribeProfile, type Profile } from "@/lib/profiles";
 
 export const CINEMAX = {
   bg: "#050505",
@@ -78,6 +79,7 @@ export function AppHeader({ title, showBack = false, action }: { title?: string;
       )}
       {title ? <Text style={[styles.headerTitle, { color: CINEMAX.white }]}>{title}</Text> : <Wordmark />}
       <View style={styles.headerSpacer} />
+      <ProfileAvatarButton />
       {action ? (
         <Pressable onPress={action === "search" ? () => router.push("/search" as Href) : action === "more-vert" ? () => router.push("/more" as Href) : undefined} style={styles.iconButton} hitSlop={12}>
           <Icon name={action} size={22} />
@@ -282,3 +284,69 @@ export const styles = StyleSheet.create({
   emptyDetail: { color: CINEMAX.muted, fontSize: 13, lineHeight: 20, textAlign: "center", marginTop: 8 },
   pressed: { opacity: 0.72 },
 });
+
+export function ProfileAvatar({ profile, size = 34 }: { profile: Profile; size?: number }) {
+  return (
+    <View style={{ width: size, height: size, borderRadius: size * 0.32, backgroundColor: profile.color, alignItems: "center", justifyContent: "center" }}>
+      <Text style={{ color: "#FFFFFF", fontSize: size * 0.42, fontWeight: "900" }}>{profile.kids ? "K" : profile.name.slice(0, 1).toUpperCase()}</Text>
+    </View>
+  );
+}
+
+export function ProfileAvatarButton() {
+  const router = useRouter();
+  const [profile, setProfile] = useState<Profile | null>(null);
+  useEffect(() => {
+    let active = true;
+    void getActiveProfile().then((p) => { if (active) setProfile(p); });
+    const off = subscribeProfile(setProfile);
+    return () => { active = false; off(); };
+  }, []);
+  if (!profile) return null;
+  return (
+    <Pressable onPress={() => router.push("/profiles" as Href)} hitSlop={8} accessibilityLabel={`Profile ${profile.name}. Switch profile`}>
+      <ProfileAvatar profile={profile} size={32} />
+    </Pressable>
+  );
+}
+
+export function ToggleRow({ title, subtitle, value, onChange }: { title: string; subtitle?: string; value: boolean; onChange: (value: boolean) => void }) {
+  return (
+    <Pressable onPress={() => onChange(!value)} style={({ pressed }) => [{ marginHorizontal: 16, marginBottom: 10, padding: 14, backgroundColor: CINEMAX.surface, borderRadius: 16, flexDirection: "row", alignItems: "center", gap: 12 }, pressed && styles.pressed]}>
+      <View style={{ flex: 1 }}>
+        <Text style={{ color: CINEMAX.white, fontSize: 14, fontWeight: "800" }}>{title}</Text>
+        {subtitle ? <Text style={{ color: CINEMAX.muted, fontSize: 11, marginTop: 3, lineHeight: 16 }}>{subtitle}</Text> : null}
+      </View>
+      <View style={{ width: 48, height: 28, borderRadius: 14, backgroundColor: value ? CINEMAX.white : CINEMAX.border, justifyContent: "center", paddingHorizontal: 3 }}>
+        <View style={{ width: 22, height: 22, borderRadius: 11, backgroundColor: value ? CINEMAX.bg : CINEMAX.muted, alignSelf: value ? "flex-end" : "flex-start" }} />
+      </View>
+    </Pressable>
+  );
+}
+
+export function ChoiceRow<T extends string>({ title, subtitle, options, value, onChange }: { title: string; subtitle?: string; options: { label: string; value: T }[]; value: T; onChange: (value: T) => void }) {
+  return (
+    <View style={{ marginHorizontal: 16, marginBottom: 10, padding: 14, backgroundColor: CINEMAX.surface, borderRadius: 16 }}>
+      <Text style={{ color: CINEMAX.white, fontSize: 14, fontWeight: "800" }}>{title}</Text>
+      {subtitle ? <Text style={{ color: CINEMAX.muted, fontSize: 11, marginTop: 3, lineHeight: 16 }}>{subtitle}</Text> : null}
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 12 }}>
+        {options.map((option) => (
+          <Chip key={option.value} label={option.label} active={option.value === value} onPress={() => onChange(option.value)} />
+        ))}
+      </View>
+    </View>
+  );
+}
+
+export function SkeletonGrid() {
+  return (
+    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, paddingHorizontal: 16, paddingTop: 12 }}>
+      {[0, 1, 2, 3, 4, 5].map((index) => (
+        <View key={index} style={{ width: "31.5%", gap: 6, marginBottom: 8 }}>
+          <View style={{ aspectRatio: 0.7, borderRadius: 10, backgroundColor: CINEMAX.surface }} />
+          <View style={{ width: "80%", height: 12, borderRadius: 5, backgroundColor: CINEMAX.surfaceRaised }} />
+        </View>
+      ))}
+    </View>
+  );
+}

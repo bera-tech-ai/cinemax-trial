@@ -17,10 +17,11 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { CINEMAX, Icon, Wordmark } from "@/components/cinemax";
+import { CINEMAX, EmptyState, Icon, ScreenShell, Wordmark } from "@/components/cinemax";
+import { getActiveProfile, subscribeProfile } from "@/lib/profiles";
 import { artworkChain } from "@/lib/artwork";
 import { mergeDramaSearchResults, searchDramas } from "@/lib/drama-search";
-import { buildDramaQueue, canStartDramaTransition, dramaShareUrl, extractDramaCatalogue, findDramaIndex, isCurrentDramaEnd, mergeDramaCatalogues, nextDramaIndex, orderDramaCatalogueForSession, shouldAnimateDramaJump, type DramaDetail, type DramaQueueItem, type DramaSeries } from "@/lib/drama-queue";
+import { buildDramaQueue, canStartDramaTransition, dramaShareUrl, extractDramaCatalogue, findDramaIndex, isCurrentDramaEnd, mergeDramaCatalogues, nextDramaIndex, orderDramaCatalogueForSession, prevDramaIndex, shouldAnimateDramaJump, type DramaDetail, type DramaQueueItem, type DramaSeries } from "@/lib/drama-queue";
 import { dramaEpisodeKey, listDramaLikes, listSavedDramaSeries, toggleDramaLike, toggleSavedDramaSeries } from "@/lib/drama-store";
 import { useMovieHome, useMoviePlayback } from "@/lib/moviebox-client";
 import {
@@ -45,7 +46,7 @@ function contentTypeFor(url: string): "auto" | "hls" | "dash" {
   return "auto";
 }
 
-function RailButton({ icon, label, active = false, red = false, onPress }: { icon: "favorite" | "favorite-border" | "bookmark" | "bookmark-border" | "share" | "fast-forward"; label: string; active?: boolean; red?: boolean; onPress: () => void }) {
+function RailButton({ icon, label, active = false, red = false, onPress }: { icon: "favorite" | "favorite-border" | "bookmark" | "bookmark-border" | "share" | "fast-forward" | "fast-rewind"; label: string; active?: boolean; red?: boolean; onPress: () => void }) {
   return (
     <Pressable onPress={onPress} hitSlop={8} style={({ pressed }) => [{ alignItems: "center", gap: 3 }, pressed && { opacity: 0.7 }]}>
       <View style={{ width: red ? 54 : 48, height: red ? 54 : 48, borderRadius: 27, backgroundColor: red ? CINEMAX.red : "rgba(10,10,10,0.55)", borderWidth: red ? 0 : 1, borderColor: "rgba(255,255,255,0.18)", alignItems: "center", justifyContent: "center" }}>
@@ -56,7 +57,7 @@ function RailButton({ icon, label, active = false, red = false, onPress }: { ico
   );
 }
 
-function EpisodePage({ item, height, active, near, focused, liked, saved, onEnded, onToggleLike, onToggleSave, onShare, onNextDrama, onOpenSeries }: {
+function EpisodePage({ item, height, active, near, focused, liked, saved, onEnded, onToggleLike, onToggleSave, onShare, onNextDrama, onPrevDrama, onOpenSeries }: {
   item: DramaQueueItem;
   height: number;
   active: boolean;
@@ -69,6 +70,7 @@ function EpisodePage({ item, height, active, near, focused, liked, saved, onEnde
   onToggleSave: () => void;
   onShare: () => void;
   onNextDrama: () => void;
+  onPrevDrama: () => void;
   onOpenSeries: () => void;
 }) {
   const playback = useMoviePlayback(
@@ -188,6 +190,7 @@ function EpisodePage({ item, height, active, near, focused, liked, saved, onEnde
         <RailButton icon={liked ? "favorite" : "favorite-border"} label="Like" active={liked} onPress={onToggleLike} />
         <RailButton icon={saved ? "bookmark" : "bookmark-border"} label="Save" active={saved} onPress={onToggleSave} />
         <RailButton icon="share" label="Share" onPress={onShare} />
+        <RailButton icon="fast-rewind" label="Back" onPress={onPrevDrama} />
         <RailButton icon="fast-forward" label="Next drama" red onPress={onNextDrama} />
       </View>
 
@@ -260,7 +263,7 @@ function DramaSearchCard({ item, width, liked, saved, onPress }: {
   );
 }
 
-export default function DramaScreen() {
+function DramaFeed() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ seriesId?: string; season?: string; episode?: string; nonce?: string }>();
@@ -568,6 +571,14 @@ export default function DramaScreen() {
     if (allVisibleLoaded) { scrollTo(0); return; }
     setPendingAction("skip");
   }, [allVisibleLoaded, scrollTo]);
+
+  const backDrama = useCallback(() => {
+    if (!canStartDramaTransition(lastTransitionAtRef.current, Date.now())) return;
+    const items = queueRef.current;
+    if (!items.length) return;
+    const target = prevDramaIndex(items, currentIndexRef.current);
+    if (target >= 0 && target !== currentIndexRef.current) scrollTo(target);
+  }, [scrollTo]);
 
   useEffect(() => {
     if (!pendingAction || !queue.length) return;
@@ -908,6 +919,7 @@ export default function DramaScreen() {
               onToggleSave={() => void toggleSavedDramaSeries(item.series.id).then(setSavedIds).catch(() => undefined)}
               onShare={() => void shareItem(item)}
               onNextDrama={skipDrama}
+              onPrevDrama={backDrama}
               onOpenSeries={() => router.push({ pathname: "/drama-series/[id]", params: {
                 id: item.series.id, season: String(item.season), episode: String(item.episode),
                 title: item.series.title, cover: item.series.cover, source: item.series.source ?? "",
@@ -927,4 +939,20 @@ export default function DramaScreen() {
       ) : null}
     </View>
   );
+}
+
+export default function DramaScreen() {
+  const [kids, setKids] = useState<boolean | null>(null);
+  useEffect(() => {
+    void getActiveProfile().then((profile) => setKids(profile.kids)).catch(() => setKids(false));
+    return subscribeProfile((profile) => setKids(profile.kids));
+  }, []);
+  if (kids) {
+    return (
+      <ScreenShell>
+        <EmptyState icon="child-care" title="Kids profile" detail="Short dramas are hidden on the Kids profile. Switch profile from the avatar to watch." />
+      </ScreenShell>
+    );
+  }
+  return <DramaFeed />;
 }

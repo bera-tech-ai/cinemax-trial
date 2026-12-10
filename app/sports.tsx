@@ -118,7 +118,7 @@ export default function SportsScreen() {
               </View>
               <Pressable onPress={() => setDayOffset((value) => Math.min(7, value + 1))} hitSlop={10} style={{ width: 34, height: 34, borderRadius: 17, backgroundColor: CINEMAX.surface, alignItems: "center", justifyContent: "center" }}><Icon name="chevron-right" size={20} color={CINEMAX.white} /></Pressable>
             </View>
-            {dayMatches.isLoading ? <ActivityIndicator color={CINEMAX.red} style={{ marginTop: 22 }} /> : null}
+            {dayMatches.isLoading ? <View style={{ paddingHorizontal: 16, gap: 10 }}>{[0,1,2].map((i) => <View key={i} style={{ height: 86, borderRadius: 16, backgroundColor: CINEMAX.surface }} />)}</View> : null}
             {groups.length ? groups.map((group) => (
               <View key={`${group.league}-${group.leagueId}`}>
                 <SectionHeader title={group.league} action="Table" onPress={() => openStandings(group.leagueId, group.league)} />
@@ -145,7 +145,7 @@ export default function SportsScreen() {
 
         {tab === "highlights" ? (
           <>
-            {query.isLoading ? <ActivityIndicator color={CINEMAX.red} style={{ marginTop: 22 }} /> : null}
+            {query.isLoading ? <View style={{ paddingHorizontal: 16, gap: 10 }}>{[0,1,2].map((i) => <View key={i} style={{ height: 72, borderRadius: 16, backgroundColor: CINEMAX.surface }} />)}</View> : null}
             <View style={{ marginTop: 16 }}>{(data?.highlights ?? []).map((clip) => clipCard(clip, "Football highlight"))}</View>
             {!query.isLoading && !data?.highlights.length ? <EmptyState icon="highlight" title="No highlights yet" detail="Match highlights will appear here after games are played." /> : null}
           </>
@@ -153,7 +153,7 @@ export default function SportsScreen() {
 
         {tab === "replays" ? (
           <>
-            {query.isLoading ? <ActivityIndicator color={CINEMAX.red} style={{ marginTop: 22 }} /> : null}
+            {query.isLoading ? <View style={{ paddingHorizontal: 16, gap: 10 }}>{[0,1,2].map((i) => <View key={i} style={{ height: 72, borderRadius: 16, backgroundColor: CINEMAX.surface }} />)}</View> : null}
             <View style={{ marginTop: 16 }}>{(data?.replays ?? []).map((clip) => clipCard(clip, "Full match replay"))}</View>
             {!query.isLoading && !data?.replays.length ? <EmptyState icon="replay" title="No replays yet" detail="Full match replays will appear here after big games." /> : null}
           </>

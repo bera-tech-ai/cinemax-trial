@@ -6,7 +6,9 @@
  * honours x-oss-process resizing, so ask for the size we actually render:
  * a 3MB hero backdrop becomes ~160KB at w_1080, a poster ~25KB at w_360.
  */
+import { peekDataSaver } from "./prefs";
 export function sizedArtwork(url: string, width: number): string {
+  if (peekDataSaver()) width = Math.max(240, Math.round(width * 0.6));
   if (!url) return "";
   let parsed: URL;
   try {

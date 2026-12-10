@@ -1,8 +1,10 @@
 import { useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, FlatList, ScrollView, Text, TextInput, useWindowDimensions, View } from "react-native";
+import { ActivityIndicator, FlatList, Pressable, ScrollView, Text, TextInput, useWindowDimensions, View } from "react-native";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 
-import { AppHeader, CINEMAX, EmptyState, PosterCard, PosterRail, ScreenShell, SectionHeader } from "@/components/cinemax";
+import { AppHeader, Chip, CINEMAX, EmptyState, Icon, PosterCard, PosterRail, ScreenShell, SectionHeader, SkeletonGrid } from "@/components/cinemax";
+import { getActiveProfile, kidsSafeSection, profileKey } from "@/lib/profiles";
 import { titleToPoster } from "@/lib/moviebox";
 import { fetchMovieSearch, useMovieHome, useMovieTrending } from "@/lib/moviebox-client";
 import type { MovieTitle } from "@shared/moviebox";
@@ -19,6 +21,24 @@ export default function SearchScreen() {
   const [searching, setSearching] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState("");
+  const [recent, setRecent] = useState<string[]>([]);
+  const [kids, setKids] = useState(false);
+  useEffect(() => {
+    void getActiveProfile().then((profile) => setKids(profile.kids)).catch(() => undefined);
+    void profileKey("cinemax:recent-searches").then((key) => AsyncStorage.getItem(key)).then((raw) => {
+      const parsed = raw ? JSON.parse(raw) : [];
+      if (Array.isArray(parsed)) setRecent(parsed.filter((item): item is string => typeof item === "string").slice(0, 8));
+    }).catch(() => undefined);
+  }, []);
+  const rememberSearch = (term: string) => {
+    const clean = term.trim();
+    if (clean.length < 2) return;
+    setRecent((current) => {
+      const next = [clean, ...current.filter((item) => item.toLowerCase() !== clean.toLowerCase())].slice(0, 8);
+      void profileKey("cinemax:recent-searches").then((key) => AsyncStorage.setItem(key, JSON.stringify(next))).catch(() => undefined);
+      return next;
+    });
+  };
   const requestId = useRef(0);
 
   const keyword = query.trim();
@@ -71,7 +91,7 @@ export default function SearchScreen() {
       .catch(() => setLoadingMore(false));
   };
 
-  const openTitle = (id?: string) => id && router.push({ pathname: "/movie/[id]", params: { id } });
+  const openTitle = (id?: string) => { if (!id) return; rememberSearch(keyword); router.push({ pathname: "/movie/[id]", params: { id } }); };
   const columnWidth = Math.floor((width - 32 - 16) / 3);
 
   const searchBox = (
@@ -87,14 +107,30 @@ export default function SearchScreen() {
         <AppHeader title="Search" showBack action="search" />
         <ScrollView contentContainerStyle={{ paddingBottom: 30 }} keyboardShouldPersistTaps="handled">
           {searchBox}
-          {home.isLoading ? <ActivityIndicator color={CINEMAX.red} style={{ marginTop: 20 }} /> : null}
+          {recent.length ? (
+            <View>
+              <SectionHeader title="Recent searches" action="Clear" onPress={() => { setRecent([]); void profileKey("cinemax:recent-searches").then((key) => AsyncStorage.removeItem(key)).catch(() => undefined); }} />
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, paddingHorizontal: 16 }}>
+                {recent.map((term) => <Chip key={term} label={term} onPress={() => setQuery(term)} />)}
+              </View>
+            </View>
+          ) : null}
+          {trending.data?.length ? (
+            <View>
+              <SectionHeader title="Trending searches" action="" />
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, paddingHorizontal: 16 }}>
+                {trending.data.slice(0, 8).map((item) => <Chip key={item.id} label={item.title} onPress={() => setQuery(item.title)} />)}
+              </View>
+            </View>
+          ) : null}
+          {home.isLoading ? <SkeletonGrid /> : null}
           {trending.data?.length ? (
             <>
               <SectionHeader title="Trending now" action="" />
               <PosterRail items={trending.data.map(titleToPoster)} onPress={(item) => openTitle(item.id)} />
             </>
           ) : null}
-          {(home.data?.sections ?? []).map((section) => (
+          {(home.data?.sections ?? []).filter((section) => !kids || kidsSafeSection(section.title)).map((section) => (
             <View key={section.title}>
               <SectionHeader title={section.title} action="" />
               <PosterRail items={section.items.map(titleToPoster)} onPress={(item) => openTitle(item.id)} />
@@ -112,7 +148,7 @@ export default function SearchScreen() {
     <ScreenShell>
       <AppHeader title="Search" showBack action="search" />
       {searchBox}
-      {searching ? <ActivityIndicator color={CINEMAX.red} style={{ marginTop: 24 }} /> : null}
+      {searching && !results.length ? <SkeletonGrid /> : null}
       {error ? <Text style={{ color: "#FFB8BA", textAlign: "center", margin: 18 }}>{error}</Text> : null}
       {!searching && !error && !results.length ? <EmptyState icon="search" title="No results" detail="Try a different title or keyword." /> : null}
       {results.length ? (

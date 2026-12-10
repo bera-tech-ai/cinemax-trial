@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { buildDramaQueue, canStartDramaTransition, DRAMA_TRANSITION_GUARD_MS, dramaDeepLink, dramaShareUrl, extractDramaCatalogue, findDramaIndex, isCurrentDramaEnd, mergeDramaCatalogues, nextDramaIndex, orderDramaCatalogueForSession, shouldAnimateDramaJump } from "../lib/drama-queue";
+import { buildDramaQueue, canStartDramaTransition, DRAMA_TRANSITION_GUARD_MS, dramaDeepLink, dramaShareUrl, extractDramaCatalogue, findDramaIndex, isCurrentDramaEnd, mergeDramaCatalogues, nextDramaIndex, orderDramaCatalogueForSession, prevDramaIndex, shouldAnimateDramaJump } from "../lib/drama-queue";
 import type { MovieDetail, MovieHome, MovieTitle } from "../shared/moviebox";
 
 function title(id: string, name: string): MovieTitle {
@@ -32,6 +32,9 @@ describe("drama queue", () => {
     const queue = buildDramaQueue([a, b], { a: detail(a, [{ season: 1, maxEpisode: 3 }]), b: detail(b, [{ season: 1, maxEpisode: 2 }]) });
     expect(nextDramaIndex(queue, 1)).toBe(3);
     expect(nextDramaIndex(queue, 4)).toBe(0);
+    expect(prevDramaIndex(queue, 4)).toBe(0);
+    expect(prevDramaIndex(queue, 3)).toBe(0);
+    expect(prevDramaIndex(queue, 0)).toBe(3);
   });
 
   it("merges server and phone catalogues de-duplicated, server copy winning", () => {
@@ -49,7 +52,7 @@ describe("drama queue", () => {
   });
 
   it("builds share and deep links", () => {
-    expect(dramaShareUrl("1497867462384180128", 1)).toBe("https://berahost-gbyspbc3.manus.space/web/site-ca040c0e3d56e8/drama/1497867462384180128/1");
+    expect(dramaShareUrl("1497867462384180128", 1)).toBe("https://cinemax-save.vercel.app/drama/1497867462384180128/1");
     expect(dramaDeepLink("1497867462384180128", 3, 2)).toBe("cinemax://drama/1497867462384180128/3?season=2");
   });
 

@@ -12,7 +12,7 @@ const tabs = {
   explore: { title: "Explore", icon: "explore" },
   live: { title: "Live", icon: "live-tv" },
   library: { title: "Library", icon: "video-library" },
-  more: { title: "More", icon: "more-horiz" },
+  more: { title: "Profile", icon: "account-circle" },
 } as const;
 
 export default function TabLayout() {

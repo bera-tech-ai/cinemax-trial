@@ -21,6 +21,9 @@ import { titleToPoster } from "@/lib/moviebox";
 import { useMovieHome } from "@/lib/moviebox-client";
 import { trpc } from "@/lib/trpc";
 import { listHistory, type HistoryItem } from "@/lib/library";
+import { getActiveProfile, kidsSafeSection, subscribeProfile, type Profile } from "@/lib/profiles";
+import { getPrefs } from "@/lib/prefs";
+import { useEffect } from "react";
 import { artworkChain } from "@/lib/artwork";
 import type { SportMatch } from "@shared/live";
 
@@ -72,6 +75,8 @@ function PopularMatches() {
 function ContinueWatching() {
   const router = useRouter();
   const [items, setItems] = useState<HistoryItem[]>([]);
+  const [profileTick, setProfileTick] = useState(0);
+  useEffect(() => subscribeProfile(() => setProfileTick((v) => v + 1)), []);
   useFocusEffect(useCallback(() => {
     let active = true;
     void listHistory().then((history) => {
@@ -85,7 +90,7 @@ function ContinueWatching() {
       }).slice(0, 12));
     }).catch(() => undefined);
     return () => { active = false; };
-  }, []));
+  }, [profileTick]));
   if (!items.length) return null;
   const left = (item: HistoryItem) => Math.max(1, Math.round((item.duration - item.position) / 60));
   return (
@@ -119,9 +124,18 @@ export default function HomeScreen() {
   const openMovies = () => router.push("/movies" as Href);
   const openGenre = (genre: string) => router.push({ pathname: "/movies", params: { genre } });
   const openTitle = (item: { id?: string }) => item.id && router.push({ pathname: "/movie/[id]", params: { id: item.id } });
+  const [heroVisible, setHeroVisible] = useState(true);
+  const [profile, setProfile] = useState<Profile | null>(null);
+  const [autoplay, setAutoplay] = useState(true);
+  useFocusEffect(useCallback(() => {
+    void getActiveProfile().then(setProfile).catch(() => undefined);
+    void getPrefs().then((prefs) => setAutoplay(prefs.autoplayTrailers)).catch(() => undefined);
+  }, []));
+  useEffect(() => subscribeProfile(setProfile), []);
+  const kids = profile?.kids ?? false;
   const sections = useMemo(() => {
     const seenTitles = new Set<string>();
-    return (homeQuery.data?.sections ?? []).filter((section) => {
+    return (homeQuery.data?.sections ?? []).filter((section) => !kids || kidsSafeSection(section.title)).filter((section) => {
       const key = section.title.trim().toLowerCase();
       if (!key || seenTitles.has(key)) return false;
       seenTitles.add(key);
@@ -135,18 +149,28 @@ export default function HomeScreen() {
         return true;
       }) };
     });
-  }, [homeQuery.data?.sections]);
-  const heroTitles = (homeQuery.data?.hero?.length ? homeQuery.data.hero : sections[0]?.items ?? []).slice(0, 10);
-  const [heroVisible, setHeroVisible] = useState(true);
+  }, [homeQuery.data?.sections, kids]);
+  const heroTitles = (kids ? sections[0]?.items ?? [] : homeQuery.data?.hero?.length ? homeQuery.data.hero : sections[0]?.items ?? []).slice(0, 10);
+  const newThisWeek = useMemo(() => {
+    const seen = new Set<string>();
+    const pool = sections.flatMap((section) => section.items);
+    return pool.filter((item) => {
+      const year = Number.parseInt(String((item as { year?: string }).year ?? ""), 10);
+      const key = item.id || item.title;
+      if (seen.has(key) || !(year >= new Date().getFullYear() - 1)) return false;
+      seen.add(key);
+      return true;
+    }).slice(0, 12);
+  }, [sections]);
 
   return (
     <ScreenShell>
       <AppHeader />
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 30 }} scrollEventThrottle={100} onScroll={(event) => setHeroVisible(event.nativeEvent.contentOffset.y < 320)}>
-        <HeroCarousel titles={heroTitles} visible={heroVisible} onPress={(title) => openTitle({ id: title.id })} />
+        <HeroCarousel titles={heroTitles} visible={heroVisible && autoplay} onPress={(title) => openTitle({ id: title.id })} />
         {homeQuery.isLoading ? <><SkeletonRail /><SkeletonRail /></> : null}
         {homeQuery.isError ? <View style={{ margin: 16, padding: 14, borderRadius: 16, backgroundColor: "#2A0A0C" }}><Text style={{ color: CINEMAX.white, fontWeight: "800" }}>Cinemax is temporarily unavailable.</Text><Text style={{ color: "#FFB8BA", fontSize: 12, marginTop: 5 }}>Pull to refresh or try again shortly.</Text></View> : null}
-        <SectionHeader title="Browse by genre" action="" />
+        {!kids ? <><SectionHeader title="Browse by genre" action="" />
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 14, paddingHorizontal: 16 }}>
           <View style={{ width: 78 }}><CategoryTile label="Action" icon="local-fire-department" onPress={() => openGenre("Action")} /></View>
           <View style={{ width: 78 }}><CategoryTile label="Comedy" icon="sentiment-very-satisfied" color="#8F3DFF" onPress={() => openGenre("Comedy")} /></View>
@@ -159,9 +183,10 @@ export default function HomeScreen() {
           <View style={{ width: 78 }}><CategoryTile label="Crime" icon="gavel" color="#607D8B" onPress={() => openGenre("Crime")} /></View>
           <View style={{ width: 78 }}><CategoryTile label="Adventure" icon="explore" color="#4CAF50" onPress={() => openGenre("Adventure")} /></View>
           <View style={{ width: 78 }}><CategoryTile label="Fantasy" icon="auto-awesome" color="#673AB7" onPress={() => openGenre("Fantasy")} /></View>
-        </ScrollView>
+        </ScrollView></> : null}
         <ContinueWatching />
-        <PopularMatches />
+        {newThisWeek.length ? <View><SectionHeader title="New this week" action="" /><PosterRail items={newThisWeek.map(titleToPoster)} onPress={openTitle} /></View> : null}
+        {!kids ? <PopularMatches /> : null}
         {sections.map((section) => { const items = section.items.map(titleToPoster); return <View key={section.title} style={{ marginTop: 4 }}><SectionHeader title={section.title} action="See all" onPress={openMovies} /><PosterRail items={items} onPress={openTitle} /></View>; })}
         {!homeQuery.isLoading && !homeQuery.data && !homeQuery.isError ? <EmptyState title="No catalog yet" detail="Cinemax did not return any titles." /> : null}
         <View style={{ margin: 16, padding: 18, backgroundColor: CINEMAX.surface, borderRadius: 20 }}>

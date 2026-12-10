@@ -13,6 +13,8 @@ import { listDownloads } from "@/lib/downloads";
 import type { DownloadRecord } from "@/lib/downloads";
 import { useMovieDetail, useMoviePlayback } from "@/lib/moviebox-client";
 import { trpc } from "@/lib/trpc";
+import { dataSaverActive, getPrefs, type AppPrefs } from "@/lib/prefs";
+import { shareTitle, shareTitleWhatsApp } from "@/lib/share";
 import type { MovieStream, MovieSubtitle } from "@shared/moviebox";
 
 const PLAYER_REFERER = "https://123movienow.cc/";
@@ -112,7 +114,11 @@ export default function PlayerScreen() {
   const [serverUrl, setServerUrl] = useState("");
   const playback = useMoviePlayback({ subjectId: id, detailPath: String(detailPath ?? ""), season: seasonNumber, episode: episodeNumber }, { enabled: Boolean(id) && !directRaw, retry: 2, staleTime: 0, refetchOnMount: "always" });
   const streams: MovieStream[] = useMemo(() => playback.data?.streams ?? [], [playback.data?.streams]);
-  const preferredStream = useMemo(() => streams.reduce((best: { index: number; distance: number } | null, stream: MovieStream, index: number) => { const distance = stream.resolution > 0 ? Math.abs(stream.resolution - 720) : 10000; return !best || distance < best.distance ? { index, distance } : best; }, null as { index: number; distance: number } | null), [streams]);
+  const [prefs, setPrefs] = useState<AppPrefs | null>(null);
+  const [saver, setSaver] = useState(false);
+  useEffect(() => { void getPrefs().then(setPrefs).catch(() => undefined); void dataSaverActive().then(setSaver).catch(() => undefined); }, []);
+  const targetResolution = saver ? 360 : prefs && prefs.defaultQuality !== "auto" ? Number(prefs.defaultQuality) : 720;
+  const preferredStream = useMemo(() => streams.reduce((best: { index: number; distance: number } | null, stream: MovieStream, index: number) => { const distance = stream.resolution > 0 ? Math.abs(stream.resolution - targetResolution) : 10000; return !best || distance < best.distance ? { index, distance } : best; }, null as { index: number; distance: number } | null), [streams, targetResolution]);
   const subtitleList: MovieSubtitle[] = useMemo(() => playback.data?.subtitles ?? [], [playback.data?.subtitles]);
   const [selectedStream, setSelectedStream] = useState<number | null>(null);
   const [subtitleKey, setSubtitleKey] = useState("");
@@ -143,10 +149,13 @@ export default function PlayerScreen() {
   // makes their own choice in the Subtitles panel.
   const subtitleTouched = useRef(false);
   useEffect(() => {
-    if (subtitleTouched.current || subtitleKey) return;
-    const english = subtitleList.find((item) => /^(en|eng)$/i.test((item.code ?? "").trim()) || /english/i.test(item.language ?? ""));
-    if (english) setSubtitleKey(english.code || english.language);
-  }, [subtitleList, subtitleKey]);
+    if (subtitleTouched.current || subtitleKey || !prefs) return;
+    if (prefs.subtitleLanguage === "off") return;
+    const wanted = prefs.subtitleLanguage.toLowerCase();
+    const match = subtitleList.find((item) => (item.code ?? "").trim().toLowerCase().startsWith(wanted))
+      ?? subtitleList.find((item) => /^(en|eng)$/i.test((item.code ?? "").trim()) || /english/i.test(item.language ?? ""));
+    if (match) setSubtitleKey(match.code || match.language);
+  }, [subtitleList, subtitleKey, prefs]);
 
   useEffect(() => {
     let active = true;
@@ -170,11 +179,11 @@ export default function PlayerScreen() {
   const detail = useMovieDetail({ subjectId: id }, { enabled: isSeriesEpisode });
   const [downloadRecords, setDownloadRecords] = useState<DownloadRecord[]>([]);
   useEffect(() => {
-    if (!isSeriesEpisode) return;
+    if (!id) return;
     let active = true;
     void listDownloads().then((records) => { if (active) setDownloadRecords(records); }).catch(() => undefined);
     return () => { active = false; };
-  }, [isSeriesEpisode, id, seasonNumber, episodeNumber]);
+  }, [id, seasonNumber, episodeNumber]);
   const nextEpisode: NextEpisodeTarget | null = useMemo(() => {
     if (!isSeriesEpisode) return null;
     let target: { season: number; episode: number } | null = null;
@@ -203,6 +212,32 @@ export default function PlayerScreen() {
     return { ...target, localUri: local?.localUri };
   }, [isSeriesEpisode, detail.data, downloadRecords, id, seasonNumber, episodeNumber]);
 
+  const prevEpisode: NextEpisodeTarget | null = useMemo(() => {
+    if (!isSeriesEpisode) return null;
+    let target: { season: number; episode: number } | null = null;
+    const data = detail.data;
+    if (data) {
+      const currentList = (data.episodes[String(seasonNumber)] ?? []).map((entry) => entry.number).sort((a, b) => a - b);
+      const inSeason = [...currentList].reverse().find((number) => number < episodeNumber);
+      if (inSeason) {
+        target = { season: seasonNumber, episode: inSeason };
+      } else if (episodeNumber > 1) {
+        target = { season: seasonNumber, episode: episodeNumber - 1 };
+      } else {
+        const prevSeason = [...data.seasons].sort((a, b) => b.season - a.season).find((entry) => entry.season < seasonNumber && entry.maxEpisode > 0);
+        if (prevSeason) {
+          const list = (data.episodes[String(prevSeason.season)] ?? []).map((entry) => entry.number).sort((a, b) => a - b);
+          target = { season: prevSeason.season, episode: list[list.length - 1] ?? prevSeason.maxEpisode };
+        }
+      }
+    } else if (episodeNumber > 1) {
+      target = { season: seasonNumber, episode: episodeNumber - 1 };
+    }
+    if (!target) return null;
+    const local = downloadRecords.find((record) => record.subjectId === id && record.season === target.season && record.episode === target.episode && record.status === "completed" && record.localUri);
+    return { ...target, localUri: local?.localUri };
+  }, [isSeriesEpisode, detail.data, downloadRecords, id, seasonNumber, episodeNumber]);
+
   // The header shows the series title for episodes. Some entry points pass
   // an episode label ("Episode 6") as the title param, and Next-episode
   // jumps reused that param verbatim — so the header kept the old episode's
@@ -220,6 +255,18 @@ export default function PlayerScreen() {
       .catch(() => { if (active) setCues([]); });
     return () => { active = false; };
   }, [subtitleSourceUrl, selectedSubtitle?.url]);
+
+  // Offline subtitles: a downloaded copy carries its subtitle files; when
+  // playing locally (or the online list is empty) read cues from disk.
+  useEffect(() => {
+    if (!localMedia && subtitleList.length) return;
+    const record = downloadRecords.find((entry) => entry.subjectId === id && entry.season === seasonNumber && entry.episode === episodeNumber && entry.subtitleUris?.length);
+    const uri = record?.subtitleUris?.[0];
+    if (!uri) return;
+    let active = true;
+    void fetch(uri).then((response) => response.text()).then((raw) => { if (active) setCues(parseSubtitles(raw)); }).catch(() => undefined);
+    return () => { active = false; };
+  }, [downloadRecords, id, seasonNumber, episodeNumber, localMedia, subtitleList.length]);
 
   useEffect(() => {
     if (!subtitleKey) { Reflect.set(player as object, "subtitleTrack", null); return; }
@@ -316,6 +363,17 @@ export default function PlayerScreen() {
       router.replace({ pathname: "/player", params: { url: nextEpisode.localUri, title: displayTitle, subjectId: id, season: String(nextEpisode.season), episode: String(nextEpisode.episode), live: "0", ...(isFullscreen ? { fs: "1" } : {}) } });
     } else {
       router.replace({ pathname: "/player", params: { subjectId: id, detailPath: String(detailPath ?? ""), title: displayTitle, season: String(nextEpisode.season), episode: String(nextEpisode.episode), live: "0", ...(isFullscreen ? { fs: "1" } : {}) } });
+    }
+  };
+
+  const goPrevEpisode = () => {
+    if (!prevEpisode) return;
+    setUpNext(null);
+    saveOnExit();
+    if (prevEpisode.localUri) {
+      router.replace({ pathname: "/player", params: { url: prevEpisode.localUri, title: displayTitle, subjectId: id, season: String(prevEpisode.season), episode: String(prevEpisode.episode), live: "0", ...(isFullscreen ? { fs: "1" } : {}) } });
+    } else {
+      router.replace({ pathname: "/player", params: { subjectId: id, detailPath: String(detailPath ?? ""), title: displayTitle, season: String(prevEpisode.season), episode: String(prevEpisode.episode), live: "0", ...(isFullscreen ? { fs: "1" } : {}) } });
     }
   };
 
@@ -802,13 +860,18 @@ export default function PlayerScreen() {
           {!locked && playerReady ? (
             <Animated.View pointerEvents={showBars ? "box-none" : "none"} style={[{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, zIndex: 15, alignItems: "center", justifyContent: "center" }, centerStyle]}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: isFullscreen ? 34 : 24 }}>
+                {!isLive && prevEpisode ? (
+                  <Pressable onPress={() => { goPrevEpisode(); }} accessibilityLabel="Previous episode" style={{ width: 52, height: 52, borderRadius: 26, backgroundColor: "rgba(0,0,0,0.45)", alignItems: "center", justifyContent: "center" }}>
+                    <Icon name="skip-previous" size={27} color="#FFFFFF" />
+                  </Pressable>
+                ) : null}
                 {!isLive ? (
                   <Pressable onPress={() => { seekBy(-10); pokeControls(); }} style={{ width: 52, height: 52, borderRadius: 26, backgroundColor: "rgba(0,0,0,0.45)", alignItems: "center", justifyContent: "center" }}>
                     <Icon name="replay-10" size={27} color="#FFFFFF" />
                   </Pressable>
                 ) : null}
-                <Pressable onPress={togglePlay} style={{ width: 68, height: 68, borderRadius: 34, backgroundColor: CINEMAX.red, alignItems: "center", justifyContent: "center" }}>
-                  <Icon name={isPlaying ? "pause" : "play-arrow"} size={36} color="#FFFFFF" />
+                <Pressable onPress={togglePlay} style={{ width: 68, height: 68, borderRadius: 34, backgroundColor: "#FFFFFF", alignItems: "center", justifyContent: "center" }}>
+                  <Icon name={isPlaying ? "pause" : "play-arrow"} size={36} color="#000000" />
                 </Pressable>
                 {!isLive ? (
                   <Pressable onPress={() => { seekBy(10); pokeControls(); }} style={{ width: 52, height: 52, borderRadius: 26, backgroundColor: "rgba(0,0,0,0.45)", alignItems: "center", justifyContent: "center" }}>
@@ -826,7 +889,7 @@ export default function PlayerScreen() {
           {/* Captions sit above the bottom bar. */}
           {caption ? (
             <View pointerEvents="none" style={{ position: "absolute", bottom: showBars ? (isFullscreen ? 108 : 96) : 22, left: 16, right: 16, alignItems: "center", zIndex: 12 }}>
-              <Text style={{ color: "#FFFFFF", backgroundColor: "rgba(0,0,0,0.78)", paddingHorizontal: 8, paddingVertical: 4, textAlign: "center", fontSize: 15, fontWeight: "700" }}>{caption}</Text>
+              <Text style={{ color: "#FFFFFF", backgroundColor: prefs?.subtitleBackground === false ? "transparent" : "rgba(0,0,0,0.78)", textShadowColor: "rgba(0,0,0,0.9)", textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 3, paddingHorizontal: 8, paddingVertical: 4, textAlign: "center", fontSize: prefs?.subtitleSize === "small" ? 13 : prefs?.subtitleSize === "large" ? 19 : 15, lineHeight: prefs?.subtitleSize === "large" ? 25 : 20, fontWeight: "700" }}>{caption}</Text>
             </View>
           ) : null}
           {/* Bottom sliding bar */}
@@ -836,7 +899,7 @@ export default function PlayerScreen() {
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
                   <Text style={{ color: "#FFFFFF", fontSize: 11, fontWeight: "700", minWidth: 38 }}>{formatTime(displayPosition)}</Text>
                   <View ref={sliderRef} {...sliderResponder.panHandlers} onLayout={(event) => { sliderGeom.current = { x: sliderGeom.current.x, width: Math.max(1, event.nativeEvent.layout.width) }; measureSlider(); }} style={{ flex: 1, height: 26, justifyContent: "center" }}>
-                    <View style={{ height: 4, borderRadius: 3, backgroundColor: "rgba(255,255,255,0.28)", overflow: "hidden" }}>
+                    <View style={{ height: 3, borderRadius: 2, backgroundColor: "rgba(255,255,255,0.28)", overflow: "hidden" }}>
                       <View style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: `${bufferedFraction * 100}%`, backgroundColor: "rgba(255,255,255,0.35)" }} />
                       <View style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: `${progressFraction * 100}%`, backgroundColor: CINEMAX.red }} />
                     </View>
@@ -889,13 +952,18 @@ export default function PlayerScreen() {
               <Text style={{ color: "#FFFFFF", fontSize: 14, fontWeight: "800", marginTop: 4 }}>{`Season ${upNext.season} · Episode ${upNext.episode}`}</Text>
               <Text style={{ color: "#A7A7A7", fontSize: 11, marginTop: 3 }}>Playing in {upNextSeconds}s…</Text>
               <View style={{ flexDirection: "row", gap: 8, marginTop: 11 }}>
-                <Pressable onPress={() => { goNextEpisode(); }} style={{ flex: 1, backgroundColor: CINEMAX.red, borderRadius: 12, paddingVertical: 9, alignItems: "center" }}>
-                  <Text style={{ color: "#FFFFFF", fontSize: 12, fontWeight: "900" }}>Play now</Text>
+                <Pressable onPress={() => { goNextEpisode(); }} style={{ flex: 1, backgroundColor: "#FFFFFF", borderRadius: 12, paddingVertical: 9, alignItems: "center" }}>
+                  <Text style={{ color: "#000000", fontSize: 12, fontWeight: "900" }}>Play now</Text>
                 </Pressable>
                 <Pressable onPress={() => setUpNext(null)} style={{ flex: 1, backgroundColor: "rgba(255,255,255,0.13)", borderRadius: 12, paddingVertical: 9, alignItems: "center" }}>
                   <Text style={{ color: "#FFFFFF", fontSize: 12, fontWeight: "800" }}>Cancel</Text>
                 </Pressable>
               </View>
+              {id ? (
+                <Pressable onPress={() => void shareTitleWhatsApp(displayTitle, id)} style={{ marginTop: 8, backgroundColor: "rgba(255,255,255,0.13)", borderRadius: 12, paddingVertical: 9, alignItems: "center" }}>
+                  <Text style={{ color: "#FFFFFF", fontSize: 12, fontWeight: "800" }}>Share this episode</Text>
+                </Pressable>
+              ) : null}
             </View>
           ) : null}
         </>

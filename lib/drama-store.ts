@@ -1,11 +1,12 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { profileKey } from "./profiles";
 
 const LIKES_KEY = "cinemax:drama-likes";
 const SAVED_KEY = "cinemax:drama-saved-series";
 
 async function readList(key: string): Promise<string[]> {
   try {
-    const raw = await AsyncStorage.getItem(key);
+    const raw = await AsyncStorage.getItem(await profileKey(key));
     const parsed = raw ? JSON.parse(raw) : [];
     return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === "string") : [];
   } catch {
@@ -16,7 +17,7 @@ async function readList(key: string): Promise<string[]> {
 async function toggle(key: string, value: string): Promise<string[]> {
   const list = await readList(key);
   const next = list.includes(value) ? list.filter((item) => item !== value) : [value, ...list].slice(0, 500);
-  await AsyncStorage.setItem(key, JSON.stringify(next));
+  await AsyncStorage.setItem(await profileKey(key), JSON.stringify(next));
   return next;
 }
 

@@ -25,8 +25,8 @@ function title(overrides: Partial<MovieTitle> = {}): MovieTitle {
 
 describe("sizedArtwork", () => {
   it("asks the provider CDN for a resized JPEG instead of the multi-MB original", () => {
-    expect(sizedArtwork(BACKDROP, 1080)).toBe(`${BACKDROP}?x-oss-process=image/resize,w_1080/format,jpg/quality,q_82`);
-    expect(sizedArtwork(COVER, 360)).toBe(`${COVER}?x-oss-process=image/resize,w_360/format,jpg/quality,q_82`);
+    expect(sizedArtwork(BACKDROP, 1080)).toBe(`${BACKDROP}?x-oss-process=image/resize,w_1080/format,jpg/quality,q_88`);
+    expect(sizedArtwork(COVER, 360)).toBe(`${COVER}?x-oss-process=image/resize,w_360/format,jpg/quality,q_88`);
   });
 
   it("leaves non-provider and already-processed URLs alone", () => {
@@ -47,19 +47,19 @@ describe("artworkChain", () => {
 describe("title artwork mapping", () => {
   it("poster uses the sized cover with the backdrop as load fallback", () => {
     const poster = titleToPoster(title());
-    expect(poster.image).toBe(sizedArtwork(COVER, 360));
-    expect(poster.fallbackImage).toBe(sizedArtwork(BACKDROP, 360));
+    expect(poster.image).toBe(sizedArtwork(COVER, 480));
+    expect(poster.fallbackImage).toBe(sizedArtwork(BACKDROP, 480));
   });
 
   it("hero uses the sized backdrop with the cover as load fallback", () => {
     const hero = titleToHero(title());
-    expect(hero.image).toBe(sizedArtwork(BACKDROP, 1080));
-    expect(hero.fallbackImage).toBe(sizedArtwork(COVER, 1080));
+    expect(hero.image).toBe(sizedArtwork(BACKDROP, 1280));
+    expect(hero.fallbackImage).toBe(sizedArtwork(COVER, 1280));
   });
 
   it("a title with no backdrop still heroes on its cover, never a stock photo", () => {
     const hero = titleToHero(title({ backdrop: "" }));
-    expect(hero.image).toBe(sizedArtwork(COVER, 1080));
+    expect(hero.image).toBe(sizedArtwork(COVER, 1280));
     expect(hero.image).not.toContain("unsplash");
   });
 

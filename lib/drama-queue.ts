@@ -24,7 +24,7 @@ export type DramaQueueItem = {
   directVideoUrl: string;
 };
 
-export const DRAMA_SHARE_BASE = "https://berahost-gbyspbc3.manus.space/web/site-ca040c0e3d56e8";
+export const DRAMA_SHARE_BASE = "https://cinemax-save.vercel.app";
 
 export function extractDramaCatalogue(home?: MovieHome | null): DramaSeries[] {
   if (!home) return [];
@@ -77,6 +77,28 @@ export function findDramaIndex(queue: DramaQueueItem[], seriesId: string, season
 }
 
 /** First episode of the next different series after `fromIndex`; wraps to the start. */
+/** Previous different series in feed order, wrapping to the end. Symmetric
+ *  with nextDramaIndex; lands on that series' first queued episode. */
+export function prevDramaIndex(queue: DramaQueueItem[], fromIndex: number): number {
+  if (!queue.length) return -1;
+  const currentSeries = queue[fromIndex]?.series.id;
+  for (let index = fromIndex - 1; index >= 0; index -= 1) {
+    if (queue[index].series.id !== currentSeries) {
+      const seriesId = queue[index].series.id;
+      const first = queue.findIndex((item) => item.series.id === seriesId);
+      return first >= 0 ? first : index;
+    }
+  }
+  for (let index = queue.length - 1; index > fromIndex; index -= 1) {
+    if (queue[index].series.id !== currentSeries) {
+      const seriesId = queue[index].series.id;
+      const first = queue.findIndex((item) => item.series.id === seriesId);
+      return first >= 0 ? first : index;
+    }
+  }
+  return fromIndex;
+}
+
 export function nextDramaIndex(queue: DramaQueueItem[], fromIndex: number): number {
   if (!queue.length) return -1;
   const currentSeries = queue[fromIndex]?.series.id;
