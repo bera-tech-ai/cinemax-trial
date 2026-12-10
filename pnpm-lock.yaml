@@ -35,6 +35,9 @@ importers:
       cinemax-background-download:
         specifier: file:modules/cinemax-background-download
         version: file:modules/cinemax-background-download
+      cinemax-live-player:
+        specifier: file:modules/cinemax-live-player
+        version: file:modules/cinemax-live-player
       clsx:
         specifier: ^2.1.1
         version: 2.1.1
@@ -2800,6 +2803,9 @@ packages:
 
   cinemax-background-download@file:modules/cinemax-background-download:
     resolution: {directory: modules/cinemax-background-download, type: directory}
+
+  cinemax-live-player@file:modules/cinemax-live-player:
+    resolution: {directory: modules/cinemax-live-player, type: directory}
 
   cli-cursor@2.1.0:
     resolution: {integrity: sha512-8lgKz8LmCRYZZQDpRyT2m5rKJ08TnU4tR9FFFW2rxpxR1FzWi4PQ/NfyODchAatHaUgnSPVcx/R5w6NuTBzFiw==}
@@ -8714,6 +8720,8 @@ snapshots:
   ci-info@3.9.0: {}
 
   cinemax-background-download@file:modules/cinemax-background-download: {}
+
+  cinemax-live-player@file:modules/cinemax-live-player: {}
 
   cli-cursor@2.1.0:
     dependencies:

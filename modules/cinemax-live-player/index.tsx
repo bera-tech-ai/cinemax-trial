@@ -1,4 +1,4 @@
-import { requireNativeViewManager } from "expo-modules-core";
+import { requireNativeModule, requireNativeViewManager } from "expo-modules-core";
 import { Platform, type ViewProps } from "react-native";
 
 export type LivePlayerSource = {
@@ -27,6 +27,12 @@ function getNativeView(): React.ComponentType<LivePlayerViewProps> | null {
   if (Platform.OS !== "android") return null;
   if (NativeView !== undefined) return NativeView;
   try {
+    // Real presence check: requireNativeViewManager never throws when the
+    // module is missing (its adapter swallows the error and returns a
+    // component that renders nothing), so a missing native module used to
+    // look "supported" and live streams showed a silent black screen
+    // instead of falling back to expo-video. requireNativeModule throws.
+    requireNativeModule("CinemaxLivePlayer");
     NativeView = requireNativeViewManager<LivePlayerViewProps>("CinemaxLivePlayer");
   } catch {
     NativeView = null;

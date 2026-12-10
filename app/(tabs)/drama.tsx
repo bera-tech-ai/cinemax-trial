@@ -1,7 +1,7 @@
 import { Image as ExpoImage } from "expo-image";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useVideoPlayer, VideoView } from "expo-video";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, FlatList, Modal, Platform, Pressable, Share, TextInput, useWindowDimensions, View, type ViewToken } from "react-native";
 import { ScaledText as Text } from "@/components/scaled-text";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -10,7 +10,26 @@ import { CINEMAX, EmptyState, Icon, ScreenShell, Wordmark } from "@/components/c
 import { getActiveProfile, subscribeProfile } from "@/lib/profiles";
 import { artworkChain } from "@/lib/artwork";
 import { mergeDramaSearchResults, searchDramas } from "@/lib/drama-search";
-import { buildDramaQueue, canStartDramaTransition, dramaShareUrl, extractDramaCatalogue, findDramaIndex, isCurrentDramaEnd, mergeDramaCatalogues, nextDramaIndex, orderDramaCatalogueForSession, prevDramaIndex, shouldAnimateDramaJump, type DramaDetail, type DramaQueueItem, type DramaSeries } from "@/lib/drama-queue";
+import { buildDramaQueue, dramaShareUrl, extractDramaCatalogue, findDramaIndex, mergeDramaCatalogues, orderDramaCatalogueForSession, type DramaDetail, type DramaQueueItem, type DramaSeries } from "@/lib/drama-queue";
+import {
+  beginDramaTransition,
+  createDramaFeedState,
+  currentDramaIndex,
+  dramaBack,
+  dramaDragStarted,
+  dramaEpisodeEnded,
+  dramaMomentumEnded,
+  dramaQueueChanged,
+  dramaResolvePending,
+  dramaSkip,
+  dramaViewable,
+  dramaWatchdog,
+  mergeDramaGrowthOrder,
+  nextDramaTarget,
+  prevDramaTarget,
+  type DramaFeedResult,
+  type DramaFeedState,
+} from "@/lib/drama-feed-state";
 import { dramaEpisodeKey, listDramaLikes, listSavedDramaSeries, toggleDramaLike, toggleSavedDramaSeries } from "@/lib/drama-store";
 import { useMovieHome, useMoviePlayback } from "@/lib/moviebox-client";
 import {
@@ -46,7 +65,7 @@ function RailButton({ icon, label, active = false, red = false, onPress }: { ico
   );
 }
 
-function EpisodePage({ item, height, active, near, focused, liked, saved, onEnded, onToggleLike, onToggleSave, onShare, onNextDrama, onPrevDrama, onOpenSeries }: {
+function EpisodePageBase({ item, height, active, near, focused, liked, saved, onEnded, onToggleLike, onToggleSave, onShare, onNextDrama, onPrevDrama, onOpenSeries }: {
   item: DramaQueueItem;
   height: number;
   active: boolean;
@@ -55,12 +74,12 @@ function EpisodePage({ item, height, active, near, focused, liked, saved, onEnde
   liked: boolean;
   saved: boolean;
   onEnded: (key: string) => void;
-  onToggleLike: () => void;
-  onToggleSave: () => void;
-  onShare: () => void;
+  onToggleLike: (item: DramaQueueItem) => void;
+  onToggleSave: (item: DramaQueueItem) => void;
+  onShare: (item: DramaQueueItem) => void;
   onNextDrama: () => void;
   onPrevDrama: () => void;
-  onOpenSeries: () => void;
+  onOpenSeries: (item: DramaQueueItem) => void;
 }) {
   const playback = useMoviePlayback(
     { subjectId: item.series.id, detailPath: item.detail.detailPath, season: item.season, episode: item.episode },
@@ -95,6 +114,9 @@ function EpisodePage({ item, height, active, near, focused, liked, saved, onEnde
   const [startedForUrl, setStartedForUrl] = useState("");
   const hasStarted = Boolean(streamUrl) && startedForUrl === streamUrl;
   const endedRef = useRef(false);
+  // Re-activating a page (swipe back, Back button) must let it end again:
+  // a stale ended flag would swallow the next genuine end event.
+  useEffect(() => { if (active) endedRef.current = false; }, [active]);
   const onEndedRef = useRef(onEnded);
   useEffect(() => { onEndedRef.current = onEnded; }, [onEnded]);
 
@@ -176,15 +198,15 @@ function EpisodePage({ item, height, active, near, focused, liked, saved, onEnde
       ) : null}
 
       <View style={{ position: "absolute", right: 12, bottom: 104, alignItems: "center", gap: 17 }}>
-        <RailButton icon={liked ? "favorite" : "favorite-border"} label="Like" active={liked} onPress={onToggleLike} />
-        <RailButton icon={saved ? "bookmark" : "bookmark-border"} label="Save" active={saved} onPress={onToggleSave} />
-        <RailButton icon="share" label="Share" onPress={onShare} />
+        <RailButton icon={liked ? "favorite" : "favorite-border"} label="Like" active={liked} onPress={() => onToggleLike(item)} />
+        <RailButton icon={saved ? "bookmark" : "bookmark-border"} label="Save" active={saved} onPress={() => onToggleSave(item)} />
+        <RailButton icon="share" label="Share" onPress={() => onShare(item)} />
         <RailButton icon="fast-rewind" label="Back" onPress={onPrevDrama} />
         <RailButton icon="fast-forward" label="Next drama" red onPress={onNextDrama} />
       </View>
 
       <View style={{ position: "absolute", left: 16, right: 92, bottom: 24 }}>
-        <Pressable onPress={onOpenSeries} hitSlop={6}>
+        <Pressable onPress={() => onOpenSeries(item)} hitSlop={6}>
           <Text style={{ color: "#FFFFFF", fontSize: 19, fontWeight: "900", textShadowColor: "rgba(0,0,0,0.9)", textShadowRadius: 6 }} numberOfLines={2}>{item.series.title}</Text>
         </Pressable>
         <Text style={{ color: CINEMAX.red, fontSize: 13, fontWeight: "900", marginTop: 5, textShadowColor: "rgba(0,0,0,0.9)", textShadowRadius: 5 }}>
@@ -200,6 +222,16 @@ function EpisodePage({ item, height, active, near, focused, liked, saved, onEnde
     </View>
   );
 }
+
+export const EpisodePage = memo(EpisodePageBase, (prev, next) => (
+  prev.item.key === next.item.key
+  && prev.height === next.height
+  && prev.active === next.active
+  && prev.near === next.near
+  && prev.focused === next.focused
+  && prev.liked === next.liked
+  && prev.saved === next.saved
+));
 
 function DramaSearchCard({ item, width, liked, saved, onPress }: {
   item: DramaSeries;
@@ -269,10 +301,13 @@ function DramaFeed() {
   const [details, setDetails] = useState<Record<string, DramaDetail>>({});
   const [likedKeys, setLikedKeys] = useState<string[]>([]);
   const [savedIds, setSavedIds] = useState<string[]>([]);
-  const [currentIndex, setCurrentIndex] = useState(0);
+  // Single source of truth for current episode / transition / pending:
+  // lib/drama-feed-state. The ref is written synchronously on every event
+  // (never lagging behind render), React state mirrors it for rendering.
+  const [feed, setFeed] = useState<DramaFeedState>(createDramaFeedState);
+  const feedRef = useRef(feed);
   const [pageHeight, setPageHeight] = useState(0);
   const [focused, setFocused] = useState(true);
-  const [pendingAction, setPendingAction] = useState<"advance" | "skip" | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [remoteMatches, setRemoteMatches] = useState<DramaSeries[]>([]);
@@ -284,16 +319,8 @@ function DramaFeed() {
   const loadingRef = useRef<Set<string>>(new Set());
   const failedRef = useRef<Set<string>>(new Set());
   const appliedTargetRef = useRef("");
-  const currentIndexRef = useRef(0);
-  useEffect(() => { currentIndexRef.current = currentIndex; }, [currentIndex]);
-  const currentKeyRef = useRef("");
   const pageHeightRef = useRef(0);
-  // In-flight programmatic transition (auto-advance / Next drama / growth
-  // correction): viewability reports for intermediate pages are ignored
-  // until the target lands, so a passing page can never steal the current
-  // episode or start playing mid-transition.
-  const transitionRef = useRef<{ targetKey: string; startedAt: number } | null>(null);
-  const lastTransitionAtRef = useRef(0);
+  const currentSeriesIdRef = useRef("");
   const phoneStateRef = useRef<PhoneSourceState[] | null>(null);
   const phoneStartedRef = useRef(false);
   const phoneLoadingRef = useRef(false);
@@ -324,12 +351,17 @@ function DramaFeed() {
     if (extraSeries && !mergedCatalogue.some((item) => item.id === extraSeries.id)) return [extraSeries, ...mergedCatalogue];
     return mergedCatalogue;
   }, [mergedCatalogue, extraSeries]);
-  // For You order: shuffled per session (random starting drama, growth
-  // batches slot in at random positions, existing order never changes).
-  const forYouCatalogue = useMemo(() => {
+  // For You order: shuffled per session (random starting drama), merged
+  // statefully so growth batches slot in at random positions but are
+  // clamped after the current series — new series ahead of the playing
+  // episode would shift its scroll offset and flash another drama.
+  const [forYouCatalogue, setForYouCatalogue] = useState<DramaSeries[]>([]);
+  useEffect(() => {
     const shuffled = orderDramaCatalogueForSession(mergedCatalogue, sessionSeed);
-    if (extraSeries && !shuffled.some((item) => item.id === extraSeries.id)) return [extraSeries, ...shuffled];
-    return shuffled;
+    const withExtra = extraSeries && !shuffled.some((item) => item.id === extraSeries.id)
+      ? [extraSeries, ...shuffled]
+      : shuffled;
+    setForYouCatalogue((previous) => mergeDramaGrowthOrder(previous, withExtra, currentSeriesIdRef.current));
   }, [mergedCatalogue, extraSeries, sessionSeed]);
 
   const visibleCatalogue = useMemo(
@@ -338,8 +370,36 @@ function DramaFeed() {
   );
 
   const queue = useMemo(() => buildDramaQueue(visibleCatalogue, details), [visibleCatalogue, details]);
+  const queueItems = useMemo(
+    () => queue.map((item) => ({ key: item.key, seriesId: item.series.id })),
+    [queue],
+  );
   const queueRef = useRef<DramaQueueItem[]>([]);
-  useEffect(() => { queueRef.current = queue; }, [queue]);
+  const queueItemsRef = useRef<{ key: string; seriesId: string }[]>([]);
+  // Synchronous ref mirrors: event handlers and layout effects must see
+  // this render's queue, not last render's.
+  queueRef.current = queue;
+  queueItemsRef.current = queueItems;
+  const currentIndex = queue.length ? currentDramaIndex(feed, queueItems) : 0;
+  const pendingAction = feed.pending;
+  currentSeriesIdRef.current = queue[currentIndex]?.series.id ?? currentSeriesIdRef.current;
+
+  const doScroll = useCallback((index: number, animated: boolean) => {
+    // Bounds-checked exact-offset scroll. Animated only for adjacent
+    // pages (decided by the state machine): animating a Next-drama jump
+    // rushes flickering through every episode in between.
+    if (index < 0 || index >= queueRef.current.length || pageHeightRef.current <= 0) return;
+    const offset = index * pageHeightRef.current;
+    requestAnimationFrame(() => {
+      try { listRef.current?.scrollToOffset({ offset, animated }); } catch { /* list not laid out yet */ }
+    });
+  }, []);
+
+  const applyFeed = useCallback((result: DramaFeedResult) => {
+    feedRef.current = result.state;
+    setFeed(result.state);
+    if (result.effect?.type === "scroll") doScroll(result.effect.index, result.effect.animated);
+  }, [doScroll]);
 
   const loadDetail = useCallback(async (series: DramaSeries): Promise<DramaDetail | null> => {
     const seriesId = series.id;
@@ -408,22 +468,9 @@ function DramaFeed() {
     })();
   }, [loadPhoneBatch]);
 
-  const scrollTo = useCallback((index: number, animated = true) => {
-    if (index < 0) return;
-    const targetKey = queueRef.current[index]?.key ?? "";
-    currentKeyRef.current = targetKey || currentKeyRef.current;
-    transitionRef.current = { targetKey, startedAt: Date.now() };
-    lastTransitionAtRef.current = Date.now();
-    setCurrentIndex(index);
-    // Exact-offset scroll, animated only for adjacent pages: a Next-drama
-    // or wrap-around target sits dozens of episodes away, and animating
-    // that distance rushes flickering through every episode in between.
-    const shouldAnimate = animated && shouldAnimateDramaJump(currentIndexRef.current, index);
-    const offset = index * pageHeightRef.current;
-    requestAnimationFrame(() => {
-      try { listRef.current?.scrollToOffset({ offset, animated: shouldAnimate }); } catch { /* list not laid out yet */ }
-    });
-  }, []);
+  const goToIndex = useCallback((index: number, animated = true, force = false) => {
+    applyFeed(beginDramaTransition(feedRef.current, queueItemsRef.current, index, Date.now(), { animated, force }));
+  }, [applyFeed]);
 
   // Deep-link / series-page target: jump to that exact episode once it is in the queue.
   useEffect(() => {
@@ -446,12 +493,12 @@ function DramaFeed() {
     const index = findDramaIndex(queue, seriesId, season, episode);
     if (index >= 0 && pageHeight > 0) {
       appliedTargetRef.current = targetKey;
-      scrollTo(index, false);
+      goToIndex(index, false, true);
     } else if (!details[seriesId]) {
       const target = catalogue.find((item) => item.id === seriesId);
       if (target) void loadDetail(target);
     }
-  }, [params.seriesId, params.season, params.episode, params.nonce, catalogue, extraSeries, queue, pageHeight, details, loadDetail, mode, scrollTo]);
+  }, [params.seriesId, params.season, params.episode, params.nonce, catalogue, extraSeries, queue, pageHeight, details, loadDetail, mode, goToIndex]);
 
   const allVisibleLoaded = visibleCatalogue.length > 0 &&
     visibleCatalogue.every((item) => details[item.id] || failedIds.includes(item.id)) &&
@@ -516,116 +563,115 @@ function DramaFeed() {
     if (nearEnd || emptyAndResolved) void loadPhoneBatch(false);
   }, [mode, phoneHasMore, phoneLoading, currentCatalogueIndex, visibleCatalogue, queue.length, details, failedIds, loadPhoneBatch]);
 
-  // Keep the playing episode stable when catalogue growth inserts series
-  // ahead of it: follow the current episode key to its new index. This runs
-  // as a layout effect with an immediate offset correction — the old
-  // effect + requestAnimationFrame version let the shifted list paint for
-  // a frame (another drama flashing on screen) before snapping back.
+  // Queue changed under the feed (growth, a detail landing, Following
+  // unsave, mode switch): reconcile deterministically by key before paint.
+  // Growth is clamped after the current series, so this is the safety net,
+  // not the mechanism — it follows the current key if its offset moved and
+  // picks the episode that slid into place if current was removed.
   useLayoutEffect(() => {
-    if (!queue.length) return;
-    if (!currentKeyRef.current) {
-      currentKeyRef.current = queue[currentIndexRef.current]?.key ?? "";
-      return;
-    }
-    const key = currentKeyRef.current;
-    const index = queue.findIndex((item) => item.key === key);
-    if (index >= 0 && index !== currentIndexRef.current) {
-      transitionRef.current = { targetKey: key, startedAt: Date.now() };
-      setCurrentIndex(index);
-      try { listRef.current?.scrollToOffset({ offset: index * pageHeightRef.current, animated: false }); } catch { /* list not laid out yet */ }
-    }
-  }, [queue]);
+    applyFeed(dramaQueueChanged(feedRef.current, queueItems, Date.now()));
+  }, [queueItems, applyFeed]);
+
+  // Transition watchdog: if landing never reports (stale momentum, list
+  // swallowed the scroll), re-scroll to the target — never accept the old
+  // page as current.
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (feedRef.current.transition) {
+        applyFeed(dramaWatchdog(feedRef.current, queueItemsRef.current, Date.now()));
+      }
+    }, 500);
+    return () => clearInterval(timer);
+  }, [applyFeed]);
+
+  // Page height known/changed (first layout, rotation): land exactly on
+  // the current episode at the new height.
+  const lastPageHeightRef = useRef(0);
+  useEffect(() => {
+    if (pageHeight <= 0 || pageHeight === lastPageHeightRef.current) return;
+    lastPageHeightRef.current = pageHeight;
+    doScroll(currentDramaIndex(feedRef.current, queueItemsRef.current), false);
+  }, [pageHeight, doScroll]);
 
   const advance = useCallback((endedKey: string) => {
-    // One end event = exactly one advance, and only from the episode that
-    // is actually current. A pre-buffered/just-left page ending, or a
-    // duplicate event during the transition, must not rush past a drama.
-    if (!isCurrentDramaEnd(endedKey, currentKeyRef.current)) return;
-    if (!canStartDramaTransition(lastTransitionAtRef.current, Date.now())) return;
-    const items = queueRef.current;
-    const index = currentIndexRef.current;
-    if (!items.length) return;
-    if (index + 1 < items.length) { scrollTo(index + 1); return; }
-    if (allVisibleLoaded) { scrollTo(0); return; }
-    setPendingAction("advance");
-  }, [allVisibleLoaded, scrollTo]);
+    applyFeed(dramaEpisodeEnded(feedRef.current, queueItemsRef.current, endedKey, Date.now(), allVisibleLoaded));
+  }, [allVisibleLoaded, applyFeed]);
 
   const skipDrama = useCallback(() => {
-    if (!canStartDramaTransition(lastTransitionAtRef.current, Date.now())) return;
-    const items = queueRef.current;
-    if (!items.length) return;
-    const target = nextDramaIndex(items, currentIndexRef.current);
-    const currentSeries = items[currentIndexRef.current]?.series.id;
-    if (target >= 0 && items[target]?.series.id !== currentSeries) { scrollTo(target); return; }
-    if (allVisibleLoaded) { scrollTo(0); return; }
-    setPendingAction("skip");
-  }, [allVisibleLoaded, scrollTo]);
+    applyFeed(dramaSkip(feedRef.current, queueItemsRef.current, Date.now(), allVisibleLoaded));
+  }, [allVisibleLoaded, applyFeed]);
 
   const backDrama = useCallback(() => {
-    if (!canStartDramaTransition(lastTransitionAtRef.current, Date.now())) return;
-    const items = queueRef.current;
-    if (!items.length) return;
-    const target = prevDramaIndex(items, currentIndexRef.current);
-    if (target >= 0 && target !== currentIndexRef.current) scrollTo(target);
-  }, [scrollTo]);
+    applyFeed(dramaBack(feedRef.current, queueItemsRef.current, Date.now()));
+  }, [applyFeed]);
 
   useEffect(() => {
-    if (!pendingAction || !queue.length) return;
-    if (pendingAction === "advance" && currentIndex + 1 < queue.length) {
-      setPendingAction(null);
-      scrollTo(currentIndex + 1);
-    } else if (pendingAction === "skip") {
-      const target = nextDramaIndex(queue, currentIndex);
-      if (target >= 0 && queue[target]?.series.id !== queue[currentIndex]?.series.id) {
-        setPendingAction(null);
-        scrollTo(target);
-      } else if (allVisibleLoaded) {
-        setPendingAction(null);
-        scrollTo(0);
-      }
-    } else if (pendingAction === "advance" && allVisibleLoaded) {
-      setPendingAction(null);
-      scrollTo(0);
-    }
-  }, [pendingAction, queue, currentIndex, allVisibleLoaded, scrollTo]);
+    if (!feed.pending) return;
+    applyFeed(dramaResolvePending(feedRef.current, queueItemsRef.current, Date.now(), allVisibleLoaded));
+  }, [feed.pending, queue, allVisibleLoaded, applyFeed]);
+
+  // Pre-buffer the Next/Back target first episodes: those pages sit a
+  // whole series away (outside the list window, mounted cold on tap), so
+  // warm their playback lookup now and the jump lands on a ready stream
+  // behind the poster instead of a loading glitch.
+  const nextTargetIndex = nextDramaTarget(feed, queueItems);
+  const prevTargetIndex = prevDramaTarget(feed, queueItems);
+  const nextTargetItem = nextTargetIndex >= 0 ? queue[nextTargetIndex] : undefined;
+  const prevTargetItem = prevTargetIndex >= 0 ? queue[prevTargetIndex] : undefined;
+  useMoviePlayback(
+    { subjectId: nextTargetItem?.series.id ?? "", detailPath: nextTargetItem?.detail.detailPath ?? "", season: nextTargetItem?.season ?? 1, episode: nextTargetItem?.episode ?? 1 },
+    { enabled: Boolean(nextTargetItem && !nextTargetItem.directVideoUrl), retry: 1, staleTime: 5 * 60 * 1000 },
+  );
+  useMoviePlayback(
+    { subjectId: prevTargetItem?.series.id ?? "", detailPath: prevTargetItem?.detail.detailPath ?? "", season: prevTargetItem?.season ?? 1, episode: prevTargetItem?.episode ?? 1 },
+    { enabled: Boolean(prevTargetItem && !prevTargetItem.directVideoUrl), retry: 1, staleTime: 5 * 60 * 1000 },
+  );
 
   const onViewableItemsChanged = useRef(({ viewableItems }: { viewableItems: ViewToken[] }) => {
     const first = viewableItems.find((entry) => entry.isViewable && typeof entry.index === "number");
     if (!first || typeof first.index !== "number") return;
-    const item = first.item as DramaQueueItem | undefined;
-    const transition = transitionRef.current;
-    if (transition && Date.now() - transition.startedAt < 1200) {
-      // Mid-transition: only the target page may become current. Pages
-      // flashing past (or shifted into view by a growth insertion) must
-      // not overwrite the current episode or start playing.
-      if (item?.key !== transition.targetKey) return;
-      transitionRef.current = null;
-    }
-    setCurrentIndex(first.index);
-    if (item?.key) currentKeyRef.current = item.key;
+    // The state machine decides: target lands the transition, stale pages
+    // are ignored however late, otherwise this is a swipe settling.
+    const result = dramaViewable(feedRef.current, queueItemsRef.current, first.index);
+    feedRef.current = result.state;
+    setFeed(result.state);
   }).current;
 
   const switchMode = (next: Mode) => {
     if (next === mode) return;
     setMode(next);
-    setPendingAction(null);
-    transitionRef.current = null;
-    currentKeyRef.current = "";
-    setCurrentIndex(0);
+    // Deterministic reset: no current key, so queue reconciliation adopts
+    // the new mode's first episode and scrolls to the top.
+    const reset: DramaFeedState = { ...createDramaFeedState(), lastTransitionAt: Date.now() };
+    feedRef.current = reset;
+    setFeed(reset);
     requestAnimationFrame(() => { try { listRef.current?.scrollToOffset({ offset: 0, animated: false }); } catch { /* ignore */ } });
   };
 
-  const shareItem = async (item: DramaQueueItem) => {
+  const shareItem = useCallback(async (item: DramaQueueItem) => {
     const url = dramaShareUrl(item.series.id, item.episode, item.season);
     try {
       await Share.share({
-        title: `${item.series.title} · Ep ${item.episode}`,
-        message: `${item.series.title} · Ep ${item.episode} — watch free on Cinemax\n${url}`,
+        title: `${item.series.title} \u00b7 Ep ${item.episode}`,
+        message: `${item.series.title} \u00b7 Ep ${item.episode} \u2014 watch free on Cinemax\n${url}`,
         url,
       });
     } catch { /* user dismissed the share sheet */ }
-  };
+  }, []);
 
+  const toggleLike = useCallback((item: DramaQueueItem) => {
+    void toggleDramaLike(item.series.id, item.season, item.episode).then(setLikedKeys).catch(() => undefined);
+  }, []);
+  const toggleSave = useCallback((item: DramaQueueItem) => {
+    void toggleSavedDramaSeries(item.series.id).then(setSavedIds).catch(() => undefined);
+  }, []);
+  const openSeries = useCallback((item: DramaQueueItem) => {
+    router.push({ pathname: "/drama-series/[id]", params: {
+      id: item.series.id, season: String(item.season), episode: String(item.episode),
+      title: item.series.title, cover: item.series.cover, source: item.series.source ?? "",
+      episodesTotal: item.series.episodesTotal ? String(item.series.episodesTotal) : "",
+    } });
+  }, [router]);
 
   /* ---------------------------------------------------------------- */
   /* Drama-only search: instant local matches + phone-direct depth.   */
@@ -883,37 +929,34 @@ function DramaFeed() {
           removeClippedSubviews={false}
           onViewableItemsChanged={onViewableItemsChanged}
           viewabilityConfig={{ itemVisiblePercentThreshold: 80 }}
+          onScrollBeginDrag={() => {
+            const dragged = dramaDragStarted(feedRef.current);
+            feedRef.current = dragged;
+            setFeed(dragged);
+          }}
           onMomentumScrollEnd={(event) => {
+            // Guarded by the state machine: a stale settle at the old page
+            // during a programmatic transition re-scrolls to the target
+            // instead of stealing current back (the next/back glitch).
             const index = Math.round(event.nativeEvent.contentOffset.y / pageHeight);
-            if (index >= 0 && index < queue.length) {
-              // Settled: wherever the pager stopped is current (covers a
-              // manual swipe interrupting a programmatic transition).
-              transitionRef.current = null;
-              setCurrentIndex(index);
-              const item = queueRef.current[index];
-              if (item?.key) currentKeyRef.current = item.key;
-            }
+            applyFeed(dramaMomentumEnded(feedRef.current, queueItemsRef.current, index, Date.now()));
           }}
           renderItem={({ item, index }) => (
             <EpisodePage
               item={item}
               height={pageHeight}
               active={index === currentIndex}
-              near={Math.abs(index - currentIndex) <= 1}
+              near={Math.abs(index - currentIndex) <= 1 || index === nextTargetIndex || index === prevTargetIndex}
               focused={focused && !searchOpen}
               liked={likedKeys.includes(dramaEpisodeKey(item.series.id, item.season, item.episode))}
               saved={savedIds.includes(item.series.id)}
               onEnded={advance}
-              onToggleLike={() => void toggleDramaLike(item.series.id, item.season, item.episode).then(setLikedKeys).catch(() => undefined)}
-              onToggleSave={() => void toggleSavedDramaSeries(item.series.id).then(setSavedIds).catch(() => undefined)}
-              onShare={() => void shareItem(item)}
+              onToggleLike={toggleLike}
+              onToggleSave={toggleSave}
+              onShare={shareItem}
               onNextDrama={skipDrama}
               onPrevDrama={backDrama}
-              onOpenSeries={() => router.push({ pathname: "/drama-series/[id]", params: {
-                id: item.series.id, season: String(item.season), episode: String(item.episode),
-                title: item.series.title, cover: item.series.cover, source: item.series.source ?? "",
-                episodesTotal: item.series.episodesTotal ? String(item.series.episodesTotal) : "",
-              } })}
+              onOpenSeries={openSeries}
             />
           )}
         />

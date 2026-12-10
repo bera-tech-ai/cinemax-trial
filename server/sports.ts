@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import type { H2HGroup, MatchEventItem, MatchFlowItem, MatchLineup, MatchStatPeriod, SportChannel, SportClip, SportEvent, SportMatch, SportMatchGroup, SportMatchPage, SportTeam, SportsData, StandingGroup, TeamLineup } from "../shared/live";
-import { extractFeedList, normalizeStreamHost, parseSportChannel, parseSportEvent, remapStreamUrl, sortSportChannels } from "../shared/sports-stream";
+import { extractFeedList, hlsVariantUrl, liveStreamHeaders, normalizeStreamHost, parseSportChannel, parseSportEvent, remapStreamUrl, sortSportChannels } from "../shared/sports-stream";
 
 const API = "https://h5-sport-api.aoneroom.com";
 const SITE = "https://goalnivo.com";
@@ -81,7 +81,7 @@ function match(value: unknown): SportMatch | null { const item = value && typeof
 function restoreAlphabet(value: string): string { const source = "fFgGjJkKaApPbBmMoOzZeEnNcCdDrRqQtTvVuUxXhHiIwWyYlLsS"; const target = "aAbBcCdDeEfFgGhHiIjJkKlLmMnNoOpPqQrRsStTuUvVwWxXyYzZ"; return [...value].map((char) => { const index = source.indexOf(char); return index >= 0 && index < 52 ? target[index] : char; }).join(""); }
 function decodeFeed(value: string): string { const trimmed = value.trim(); if (trimmed.startsWith("{") || trimmed.startsWith("[")) return trimmed; try { const decipher = crypto.createDecipheriv("aes-128-cbc", AES_KEY, AES_IV); return Buffer.concat([decipher.update(Buffer.from(restoreAlphabet(trimmed), "base64")), decipher.final()]).toString("utf8").trim(); } catch { return trimmed; } }
 const parseEvent = parseSportEvent;
-async function streamEvents(): Promise<SportEvent[]> { const response = await request(`${STREAM_HOST}events.txt`, { headers: { accept: "application/json, text/plain, */*", "user-agent": "Movie Room Android" } }); const body = decodeFeed(await response.text()); const parsed = JSON.parse(body) as unknown; const list = extractFeedList(parsed, ["events", "data", "items", "results"]); const events = list.map((item, index) => parseEvent(item, index)).filter((item): item is SportEvent => Boolean(item)); await Promise.all(events.map(async (event) => { if (!event.links) return; try { const channels = await eventChannels(event.links, false); const playable = channels.filter((channel) => !channel.drm); event.streamCount = playable.length; event.linkNames = playable.map((channel) => channel.name); } catch { /* Counts are decorative; the picker refetches. */ } })); return events; }
+async function streamEvents(): Promise<SportEvent[]> { const response = await request(`${STREAM_HOST}events.txt`, { headers: { accept: "application/json, text/plain, */*", "user-agent": "Movie Room Android" } }); const body = decodeFeed(await response.text()); const parsed = JSON.parse(body) as unknown; const list = extractFeedList(parsed, ["events", "data", "items", "results"]); const events = list.map((item, index) => parseEvent(item, index)).filter((item): item is SportEvent => Boolean(item)); await Promise.all(events.map(async (event) => { if (!event.links) return; try { const channels = await eventChannels(event.links, false); event.streamCount = channels.length; event.linkNames = channels.map((channel) => channel.name); } catch { /* Counts are decorative; the picker refetches. */ } })); return events; }
 
 export async function sportsHome(): Promise<SportsData> { const aggregate = await sportGet("/sport/aggregate-v2", { sportType: "football" }); let highlights = clips(aggregate.highlightList); try { const banner = await sportGet("/sport/highlight-banner", { sportType: "football" }); const seen = new Set(highlights.map((item) => item.id)); highlights = [...highlights, ...clips(banner.bannerList).filter((item) => !seen.has(item.id))]; } catch { /* Banner is optional. */ } const matches = Array.isArray(aggregate.latestMatchList) ? aggregate.latestMatchList.map(match).filter((item): item is SportMatch => Boolean(item)) : []; let events: SportEvent[] = []; try { events = await streamEvents(); } catch { /* The GoalNivo aggregate remains usable without the stream feed. */ } return { events, matches, highlights, replays: clips(aggregate.replayList) }; }
 export async function sportsEvents(): Promise<SportEvent[]> {
@@ -287,23 +287,28 @@ export async function leagueStandings(leagueId: string): Promise<StandingGroup[]
 const probeCache = new Map<string, { alive: boolean; at: number }>();
 
 async function probeChannel(channel: SportChannel): Promise<boolean> {
-  const [url, ...suffixes] = channel.url.split("|");
-  const cached = probeCache.get(url);
+  const cached = probeCache.get(channel.url);
   if (cached && Date.now() - cached.at < 180_000) return cached.alive;
-  const headers: Record<string, string> = { "user-agent": "Movie Room Android" };
-  for (const suffix of suffixes) {
-    const index = suffix.indexOf("=");
-    if (index > 0) headers[suffix.slice(0, index)] = suffix.slice(index + 1);
-  }
+  // Same headers the app player sends (stream-host Referer/Origin, desktop
+  // UA, channel suffix headers on top) — probing with a garbled or missing
+  // UA marked playable channels dead and dead ones alive.
+  const { url, requestHeaders } = liveStreamHeaders(channel.url, STREAM_HOST);
   let alive = false;
   try {
-    const response = await request(url, { headers }, 0, 4_000);
+    const response = await request(url, { headers: requestHeaders }, 0, 6_000);
     if (response.ok) {
       const body = await response.text();
-      alive = body.includes("#EXTM3U");
+      if (body.includes("#EXTM3U")) {
+        const variant = hlsVariantUrl(body, url);
+        if (!variant) alive = true;
+        else {
+          const variantResponse = await request(variant, { headers: requestHeaders }, 0, 6_000);
+          alive = variantResponse.ok && (await variantResponse.text()).includes("#EXTM3U");
+        }
+      }
     }
   } catch { alive = false; }
-  probeCache.set(url, { alive, at: Date.now() });
+  probeCache.set(channel.url, { alive, at: Date.now() });
   return alive;
 }
 

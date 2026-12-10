@@ -4,6 +4,8 @@ import type { SportChannel, SportEvent } from "@shared/live";
 import {
   DEFAULT_STREAM_HOST,
   extractFeedList,
+  hlsVariantUrl,
+  liveStreamHeaders,
   normalizeStreamHost,
   parseSportChannel,
   parseSportEvent,
@@ -274,26 +276,36 @@ const probeCache = new Map<string, { alive: boolean; at: number }>();
  *  the channel's own "|Header=Value" suffixes. A failed probe only orders
  *  the list — the channel is still offered, never disabled. */
 export async function probeSportChannel(channel: SportChannel): Promise<boolean> {
-  const [url, ...suffixes] = channel.url.split("|");
-  const cached = probeCache.get(url);
+  const cached = probeCache.get(channel.url);
   if (cached && Date.now() - cached.at < 180_000) return cached.alive;
-  const headers: Record<string, string> = { "user-agent": "Movie Room Android" };
-  for (const suffix of suffixes) {
-    const index = suffix.indexOf("=");
-    if (index > 0) headers[suffix.slice(0, index).trim()] = suffix.slice(index + 1).trim();
-  }
+  // Same headers the player will send: stream-host Referer/Origin and
+  // desktop UA by default, the channel's own &-joined suffix headers on
+  // top. Probing with anything else answers a different question.
+  const { url, requestHeaders } = liveStreamHeaders(channel.url);
   let alive = false;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 4_000);
+  const timer = setTimeout(() => controller.abort(), 6_000);
   try {
-    const response = await fetch(url.trim(), { headers, signal: controller.signal });
-    if (response.ok) alive = (await response.text()).includes("#EXTM3U");
+    const response = await fetch(url, { headers: requestHeaders, signal: controller.signal });
+    if (response.ok) {
+      const body = await response.text();
+      if (body.includes("#EXTM3U")) {
+        // A master playlist can answer while its variants refuse (403 on
+        // a bad UA), so confirm one variant playlist answers too.
+        const variant = hlsVariantUrl(body, url);
+        if (!variant) alive = true;
+        else {
+          const variantResponse = await fetch(variant, { headers: requestHeaders, signal: controller.signal });
+          alive = variantResponse.ok && (await variantResponse.text()).includes("#EXTM3U");
+        }
+      }
+    }
   } catch {
     alive = false;
   } finally {
     clearTimeout(timer);
   }
-  probeCache.set(url, { alive, at: Date.now() });
+  probeCache.set(channel.url, { alive, at: Date.now() });
   return alive;
 }
 

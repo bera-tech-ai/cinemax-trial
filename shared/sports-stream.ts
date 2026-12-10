@@ -148,7 +148,11 @@ export function parseSportEvent(value: unknown, index: number, now: number = Dat
   }
   const startMs = parseEventTime(text(item.date), text(item.time));
   const endMs = text(item.end_date) && text(item.end_time) ? parseEventTime(text(item.end_date), text(item.end_time)) : 0;
-  const ended = endMs > 0 && now >= endMs;
+  // Events with no end time used to stay "live" forever. Cap the live
+  // window at 6 hours after kickoff (longer than any football match,
+  // generous for other sports) and treat them as ended after that.
+  const effectiveEndMs = endMs || (startMs ? startMs + MAX_LIVE_WINDOW_MS : 0);
+  const ended = effectiveEndMs > 0 && now >= effectiveEndMs;
   return {
     id: text(item.id) || text(item.eventId) || String(index),
     category: text(item.category) || "Other",
@@ -167,10 +171,13 @@ export function parseSportEvent(value: unknown, index: number, now: number = Dat
     streamCount: 0,
     startMs,
     endMs,
-    live: !ended && startMs > 0 && now >= startMs && (!endMs || now < endMs),
+    live: !ended && startMs > 0 && now >= startMs && now < effectiveEndMs,
     ended,
   };
 }
+
+/** Live-window cap for events the feed gives no end time for. */
+export const MAX_LIVE_WINDOW_MS = 6 * 60 * 60 * 1000;
 
 export function extractFeedList(body: unknown, keys: string[]): unknown[] {
   if (Array.isArray(body)) return body;
@@ -215,4 +222,104 @@ export function nextUntriedServer(
   if (attempts >= maxAttempts) return null;
   const tried = triedUrls instanceof Set ? triedUrls : new Set(triedUrls);
   return servers.find((server) => server.url && !tried.has(server.url)) ?? null;
+}
+
+
+// ---------------------------------------------------------------------------
+// Channel header suffixes: "https://cdn/x.m3u8|User-Agent=…&Referer=…&Origin=…"
+// The suffix after the first "|" is &-joined key=value pairs (older links
+// repeat "|" per header — both separators are accepted). Values may contain
+// "=" (cookies, tokens), so only the first "=" splits. Every header passes
+// through — no whitelist — and keys match case-insensitively, later wins.
+// Splitting only on "|" (the old parsers) glued "&Referer=…" onto the
+// User-Agent value, which CDNs answered with 403: no football stream played.
+// ---------------------------------------------------------------------------
+
+/** Desktop Chrome UA sent on live requests unless a channel overrides it. */
+export const LIVE_USER_AGENT =
+  "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36";
+
+export type ParsedStreamUrl = { url: string; headers: Record<string, string> };
+
+export function parseStreamHeaders(raw: string): ParsedStreamUrl {
+  const value = String(raw ?? "");
+  const pipe = value.indexOf("|");
+  if (pipe < 0) return { url: value.trim(), headers: {} };
+  const url = value.slice(0, pipe).trim();
+  const headers: Record<string, string> = {};
+  for (const pair of value.slice(pipe + 1).split(/[&|]/)) {
+    const separator = pair.indexOf("=");
+    if (separator <= 0) continue;
+    const key = pair.slice(0, separator).trim();
+    const headerValue = pair.slice(separator + 1).trim();
+    if (!key || !headerValue) continue;
+    const existing = Object.keys(headers).find((name) => name.toLowerCase() === key.toLowerCase());
+    if (existing && existing !== key) delete headers[existing];
+    headers[key] = headerValue;
+  }
+  return { url, headers };
+}
+
+function headerValue(headers: Record<string, string>, name: string): string {
+  const key = Object.keys(headers).find((entry) => entry.toLowerCase() === name);
+  return key ? headers[key] : "";
+}
+
+/**
+ * Headers for one stream request. Defaults: Referer = defaultReferer,
+ * Origin derived from the effective Referer, desktop UA. A channel's own
+ * suffix headers override: `referer=` replaces Referer and re-derives
+ * Origin, `origin=` wins over the derived Origin, `user-agent=` replaces
+ * the UA, and every other header (Cookie, x-playback-session-id, …) is
+ * passed through untouched. For live sports / Live TV the default Referer
+ * is the stream-feed host; movies keep their own default.
+ */
+export function resolveStreamHeaders(
+  raw: string,
+  defaults: { referer: string; userAgent?: string },
+): ParsedStreamUrl & { requestHeaders: Record<string, string> } {
+  const { url, headers } = parseStreamHeaders(raw);
+  const referer = headerValue(headers, "referer") || defaults.referer;
+  const origin = headerValue(headers, "origin") || referer.replace(/\/$/, "");
+  const userAgent = headerValue(headers, "user-agent") || defaults.userAgent || LIVE_USER_AGENT;
+  const requestHeaders: Record<string, string> = {};
+  for (const [key, value] of Object.entries(headers)) {
+    const lower = key.toLowerCase();
+    if (lower === "referer" || lower === "origin" || lower === "user-agent") continue;
+    requestHeaders[key] = value;
+  }
+  requestHeaders.Referer = referer;
+  requestHeaders.Origin = origin;
+  requestHeaders["User-Agent"] = userAgent;
+  return { url, headers, requestHeaders };
+}
+
+/** Live sports / Live TV headers: stream-host Referer/Origin by default. */
+export function liveStreamHeaders(raw: string, streamHost: string = DEFAULT_STREAM_HOST) {
+  return resolveStreamHeaders(raw, { referer: normalizeStreamHost(streamHost) });
+}
+
+/**
+ * First variant playlist URL from an HLS master playlist, resolved against
+ * the master URL. Returns "" for a media playlist (no variants). Probes
+ * check the variant too: a master can answer 200 while every variant 403s
+ * (exactly what the garbled-UA bug produced), so master-only probing
+ * reported dead channels as alive.
+ */
+export function hlsVariantUrl(playlistText: string, masterUrl: string): string {
+  const lines = String(playlistText ?? "").split(/\r?\n/);
+  for (let index = 0; index < lines.length; index += 1) {
+    if (!lines[index].startsWith("#EXT-X-STREAM-INF")) continue;
+    for (let next = index + 1; next < lines.length; next += 1) {
+      const candidate = lines[next].trim();
+      if (!candidate) continue;
+      if (candidate.startsWith("#")) break;
+      try {
+        return new URL(candidate, masterUrl).toString();
+      } catch {
+        return "";
+      }
+    }
+  }
+  return "";
 }

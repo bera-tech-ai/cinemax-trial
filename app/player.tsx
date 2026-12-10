@@ -15,7 +15,7 @@ import type { DownloadRecord } from "@/lib/downloads";
 import { useMovieDetail, useMoviePlayback } from "@/lib/moviebox-client";
 import { trpc } from "@/lib/trpc";
 import { refetchSportChannels, useSportChannels } from "@/lib/sport-channels";
-import { nextUntriedServer } from "@shared/sports-stream";
+import { liveStreamHeaders, nextUntriedServer, parseStreamHeaders, resolveStreamHeaders } from "@shared/sports-stream";
 import { CinemaxLivePlayerView, isLivePlayerSupported } from "@/modules/cinemax-live-player";
 
 type LiveServer = { name: string; url: string; tag?: string; scheme?: string; api?: string; tokenApi?: string; drm?: boolean };
@@ -23,28 +23,15 @@ import { dataSaverActive, getPrefs, type AppPrefs } from "@/lib/prefs";
 import { shareTitle, shareTitleWhatsApp } from "@/lib/share";
 import type { MovieStream, MovieSubtitle } from "@shared/moviebox";
 
+// Movies/drama keep the movie-site Referer; live sports and Live TV use
+// the stream-feed host as Referer/Origin with a desktop UA (the exact
+// defaults the working provider app sends), channel suffix headers on top.
 const PLAYER_REFERER = "https://123movienow.cc/";
-const PLAYER_USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36";
 
-type StreamOptions = { referer?: string; origin?: string; cookie?: string; "user-agent"?: string };
 type Cue = { start: number; end: number; text: string };
 type PanelKind = "quality" | "subtitles" | "speed" | "servers" | null;
 
 const SPEED_OPTIONS = [0.5, 0.75, 1, 1.25, 1.5, 2];
-
-function splitStreamOptions(raw: string): { url: string; options: StreamOptions } {
-  const [url, ...parts] = raw.split("|");
-  const options: StreamOptions = {};
-  for (const part of parts) {
-    const separator = part.indexOf("=");
-    if (separator <= 0) continue;
-    const key = part.slice(0, separator).trim().toLowerCase();
-    const value = part.slice(separator + 1).trim();
-    if (!value || !["referer", "origin", "cookie", "user-agent"].includes(key)) continue;
-    (options as Record<string, string>)[key] = value;
-  }
-  return { url: url.trim(), options };
-}
 
 function contentTypeFor(url: string): "auto" | "hls" | "dash" {
   const clean = url.split("?", 1)[0].toLowerCase();
@@ -135,6 +122,8 @@ export default function PlayerScreen() {
   useEffect(() => { serverListRef.current = serverList; }, [serverList]);
   const [failoverMessage, setFailoverMessage] = useState("");
   const [failoverExhausted, setFailoverExhausted] = useState(false);
+  const [liveErrorDetail, setLiveErrorDetail] = useState("");
+  const [liveRetryNonce, setLiveRetryNonce] = useState(0);
   // Live sports plays through the native Media3 player on Android (HLS +
   // DRM DASH); expo-video keeps movies/drama and non-Android live.
   const useNativeLive = isLive && isLivePlayerSupported();
@@ -168,8 +157,9 @@ export default function PlayerScreen() {
   // file once (phone-direct, server fallback), then walk to the next
   // untried server until one plays or the list/budget runs out. Tried URLs
   // are never retried automatically, so this cannot loop. Each server URL
-  // carries its own "|Header=Value" suffixes, honoured by splitStreamOptions.
-  const handleLiveError = useCallback(async () => {
+  // carries its own "|Header=Value" suffixes, honoured by the header parser.
+  const handleLiveError = useCallback(async (detail?: string) => {
+    if (detail) setLiveErrorDetail(detail);
     if (failoverBusyRef.current) return;
     failoverBusyRef.current = true;
     try {
@@ -205,12 +195,40 @@ export default function PlayerScreen() {
       failoverBusyRef.current = false;
     }
   }, [eventLink, utils]);
-  const parsed = useMemo(() => splitStreamOptions(selectedUrl || routeOptions), [selectedUrl, routeOptions]);
-  const streamUrl = parsed.url;
-  const options = useMemo(() => ({ ...parsed.options, ...splitStreamOptions(routeOptions).options }), [parsed.options, routeOptions]);
+  // Channel URLs carry "&-joined" header suffixes after one "|"
+  // (url|User-Agent=…&Referer=…&Origin=…): parse them all, pass every
+  // header through. The route's streamOptions only apply while they
+  // describe the selected URL — after a server switch the new channel's
+  // own suffixes are the ones that count.
+  // Playback watchdog: a live channel that neither becomes ready nor
+  // errors within 14s is treated as failed and failover moves on, instead
+  // of spinning forever on a silent black screen.
+  const playerReadyRef = useRef(false);
+  useEffect(() => { playerReadyRef.current = playerReady; }, [playerReady]);
+  useEffect(() => {
+    if (!isLive || !selectedUrl) return;
+    const watchedUrl = selectedUrl;
+    const timer = setTimeout(() => {
+      if (!playerReadyRef.current && selectedUrlRef.current === watchedUrl) {
+        void handleLiveError("Timed out waiting for the stream to start.");
+      }
+    }, 14_000);
+    return () => clearTimeout(timer);
+  }, [isLive, selectedUrl, liveRetryNonce, handleLiveError]);
+
+  const resolved = useMemo(() => {
+    const selected = selectedUrl || routeOptions;
+    const route = parseStreamHeaders(routeOptions);
+    const base = parseStreamHeaders(selected);
+    const merged = route.url && route.url === base.url
+      ? `${base.url}|${Object.entries({ ...base.headers, ...route.headers }).map(([key, value]) => `${key}=${value}`).join("&")}`
+      : selected;
+    return isLive ? liveStreamHeaders(merged) : resolveStreamHeaders(merged, { referer: PLAYER_REFERER });
+  }, [selectedUrl, routeOptions, isLive]);
+  const streamUrl = resolved.url;
   const mediaSourceUrl = streamUrl && Platform.OS === "web" && isProxyableHost(streamUrl) ? `${getApiBaseUrl()}/api/media-proxy?url=${encodeURIComponent(streamUrl)}` : streamUrl;
   const localMedia = /^(file|content):/i.test(mediaSourceUrl);
-  const headers = localMedia || Platform.OS === "web" ? undefined : { Referer: options.referer || PLAYER_REFERER, Origin: options.origin || (options.referer || PLAYER_REFERER).replace(/\/$/, ""), ...(options.cookie ? { Cookie: options.cookie } : {}), "User-Agent": options["user-agent"] || PLAYER_USER_AGENT };
+  const headers = localMedia || Platform.OS === "web" ? undefined : resolved.requestHeaders;
   const playerSource = mediaSourceUrl && !useNativeLive ? { uri: mediaSourceUrl, headers, contentType: contentTypeFor(streamUrl), useCaching: Platform.OS !== "web" && !isLive, metadata: { title: String(title ?? "Cinemax"), artist: "Cinemax" } } : null;
   const player = useVideoPlayer(playerSource, (instance) => { instance.timeUpdateEventInterval = 0.25; if (mediaSourceUrl) instance.play(); });
   const selectedSubtitle = subtitleList.find((item) => (item.code || item.language) === subtitleKey);
@@ -358,7 +376,7 @@ export default function PlayerScreen() {
         setFailoverExhausted(false);
         if (lastPosition.current > 0 && player.currentTime < 1) player.currentTime = lastPosition.current;
       } else if (status === "error") {
-        if (isLive) void handleLiveError();
+        if (isLive) void handleLiveError("The stream failed to play.");
         else setPlayerError(true);
       }
     });
@@ -818,7 +836,7 @@ export default function PlayerScreen() {
           label: channel.name,
           detail: channel.tag || undefined,
           active: (serverUrl || directRaw) === channel.url,
-          onPress: () => { failoverAttemptsRef.current = 0; setFailoverMessage(""); setFailoverExhausted(false); setPlayerReady(false); setPlayerError(false); setServerUrl(channel.url); setPanel(null); pokeControls(); },
+          onPress: () => { failoverAttemptsRef.current = 0; triedUrlsRef.current = new Set(); failoverRefetchedRef.current = false; setFailoverMessage(""); setFailoverExhausted(false); setLiveErrorDetail(""); setPlayerReady(false); setPlayerError(false); setLiveRetryNonce((value) => value + 1); setServerUrl(channel.url); setPanel(null); pokeControls(); },
         });
       });
     } else if (panel === "speed") {
@@ -875,6 +893,7 @@ export default function PlayerScreen() {
         <>
           {useNativeLive ? (
             <CinemaxLivePlayerView
+              key={`${streamUrl}|${liveRetryNonce}`}
               style={{ width: "100%", height: "100%" }}
               playing={nativePlaying}
               volume={nativeVolume}
@@ -893,7 +912,7 @@ export default function PlayerScreen() {
                   setFailoverExhausted(false);
                 } else if (nativeEvent.status === "playing") setIsPlaying(true);
                 else if (nativeEvent.status === "paused") setIsPlaying(false);
-                else if (nativeEvent.status === "error") void handleLiveError();
+                else if (nativeEvent.status === "error") void handleLiveError(nativeEvent.error || "The stream failed to play.");
               }}
             />
           ) : (
@@ -911,6 +930,7 @@ export default function PlayerScreen() {
             <View pointerEvents="none" style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(0,0,0,0.76)", padding: 18, zIndex: 6 }}>
               <ActivityIndicator color={CINEMAX.red} size="small" />
               <Text style={{ color: "#FFFFFF", fontSize: 12, fontWeight: "800", marginTop: 9, textAlign: "center" }}>{failoverExhausted ? "No server is playing right now. Try the Servers list, or come back in a few minutes." : "The stream is taking longer than expected."}</Text>
+              {liveErrorDetail ? <Text style={{ color: "#A7A7A7", fontSize: 10, fontWeight: "700", marginTop: 6, textAlign: "center" }}>{liveErrorDetail}</Text> : null}
             </View>
           ) : null}
           {/* Double-tap seek flashes */}

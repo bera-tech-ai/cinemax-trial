@@ -4,8 +4,11 @@ import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  hlsVariantUrl,
+  liveStreamHeaders,
   MAX_FAILOVER_ATTEMPTS,
   nextUntriedServer,
+  parseStreamHeaders,
   normalizeStreamHost,
   parseEventTime,
   parseSportChannel,
@@ -183,5 +186,67 @@ describe("phone-direct feed decoding", () => {
     const channels = await fetchPhoneSportChannels("https://sohsjodhegsiejeh.shop/events/9.txt");
     expect(fetchMock.mock.calls[0][0]).toBe("https://hsueuekaiwhhe.shop/events/9.txt");
     expect(channels.map((entry) => entry.name)).toEqual(["Server 1"]);
+  });
+});
+
+
+describe("channel header suffix parsing", () => {
+  it("parses &-joined suffixes after one pipe (the football 403 bug)", () => {
+    const raw = "https://cdn.example.com/live.m3u8|User-Agent=Mozilla/5.0 Chrome/139&Referer=https://ref.example/&Origin=https://ref.example";
+    const parsed = parseStreamHeaders(raw);
+    expect(parsed.url).toBe("https://cdn.example.com/live.m3u8");
+    // The old parser glued "&Referer=…" onto the User-Agent value.
+    expect(parsed.headers["User-Agent"]).toBe("Mozilla/5.0 Chrome/139");
+    expect(parsed.headers.Referer).toBe("https://ref.example/");
+    expect(parsed.headers.Origin).toBe("https://ref.example");
+  });
+
+  it("keeps = inside values and passes every header through, case-insensitively", () => {
+    const raw = "https://cdn.example.com/a.mpd|cookie=session=abc=def&x-playback-session-id=tok==&USER-AGENT=Custom/1.0&user-agent=Later/2.0";
+    const { requestHeaders } = liveStreamHeaders(raw);
+    expect(requestHeaders.cookie).toBe("session=abc=def");
+    expect(requestHeaders["x-playback-session-id"]).toBe("tok==");
+    expect(requestHeaders["User-Agent"]).toBe("Later/2.0");
+  });
+
+  it("defaults live Referer/Origin to the stream host with desktop UA", () => {
+    const { url, requestHeaders } = liveStreamHeaders("https://cdn.example.com/a.m3u8");
+    expect(url).toBe("https://cdn.example.com/a.m3u8");
+    expect(requestHeaders.Referer).toBe("https://hsueuekaiwhhe.shop/");
+    expect(requestHeaders.Origin).toBe("https://hsueuekaiwhhe.shop");
+    expect(requestHeaders["User-Agent"]).toContain("Chrome/139");
+  });
+
+  it("channel referer overrides Referer and re-derives Origin; explicit origin wins", () => {
+    const derived = liveStreamHeaders("https://cdn.example.com/a.m3u8|referer=https://sony.example/watch/");
+    expect(derived.requestHeaders.Referer).toBe("https://sony.example/watch/");
+    expect(derived.requestHeaders.Origin).toBe("https://sony.example/watch");
+    const explicit = liveStreamHeaders("https://cdn.example.com/a.m3u8|Referer=https://a.example/&Origin=https://b.example");
+    expect(explicit.requestHeaders.Origin).toBe("https://b.example");
+  });
+
+  it("still accepts repeated-pipe suffixes and bare URLs", () => {
+    expect(parseStreamHeaders("https://cdn.example.com/a.m3u8|Referer=https://a.example/|Cookie=x=1").headers)
+      .toEqual({ Referer: "https://a.example/", Cookie: "x=1" });
+    expect(parseStreamHeaders("https://cdn.example.com/a.m3u8")).toEqual({
+      url: "https://cdn.example.com/a.m3u8",
+      headers: {},
+    });
+  });
+
+  it("caps live-forever events with no end time at 6 hours", () => {
+    const start = Date.UTC(2026, 11, 13, 19, 45);
+    const event = { eventName: "A v B", date: "13/12/2026", time: "19:45", links: "x.txt" };
+    expect(parseSportEvent(event, 0, start + 60_000)?.live).toBe(true);
+    const stale = parseSportEvent(event, 0, start + 7 * 60 * 60 * 1000);
+    expect(stale?.live).toBe(false);
+    expect(stale?.ended).toBe(true);
+  });
+
+  it("finds the first HLS variant for probing, resolved against the master", () => {
+    const master = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=800000\nlow/index.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=2000000\nhi.m3u8\n";
+    expect(hlsVariantUrl(master, "https://cdn.example.com/live/master.m3u8"))
+      .toBe("https://cdn.example.com/live/low/index.m3u8");
+    expect(hlsVariantUrl("#EXTM3U\n#EXTINF:6,\nseg1.ts\n", "https://cdn.example.com/a.m3u8")).toBe("");
   });
 });

@@ -62,7 +62,7 @@ const publicRuntime = {
 const config: ExpoConfig = {
   name: env.appName,
   slug: env.appSlug,
-  version: "1.3.19",
+  version: "1.3.20",
   extra: {
     ...publicRuntime,
     eas: {
@@ -91,7 +91,7 @@ const config: ExpoConfig = {
     package: env.androidPackage,
     // Firebase (FCM) client config for OneSignal push delivery.
     googleServicesFile: "./google-services.json",
-    versionCode: 23,
+    versionCode: 24,
     permissions: ["POST_NOTIFICATIONS", "android.permission.DOWNLOAD_WITHOUT_NOTIFICATION", "WAKE_LOCK", "FOREGROUND_SERVICE", "FOREGROUND_SERVICE_MEDIA_PLAYBACK", "FOREGROUND_SERVICE_DATA_SYNC", "REQUEST_INSTALL_PACKAGES"],
     intentFilters: [
       {
@@ -166,6 +166,9 @@ const config: ExpoConfig = {
         android: {
           buildArchs: ["armeabi-v7a", "arm64-v8a"],
           minSdkVersion: 24,
+          // Some live channels are plain http:// HLS; without cleartext
+          // Android blocks them before the player ever sees a byte.
+          usesCleartextTraffic: true,
           enableProguardInReleaseBuilds: true,
           enableShrinkResourcesInReleaseBuilds: true,
         },
