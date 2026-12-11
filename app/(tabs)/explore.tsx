@@ -3,7 +3,8 @@ import { useMemo, useState } from "react";
 import { ScrollView, View } from "react-native";
 import { ScaledText as Text } from "@/components/scaled-text";
 
-import { AppHeader, CINEMAX, CategoryTile, Chip, PosterRail, ScreenShell, SectionHeader, SkeletonRows , ErrorState } from "@/components/cinemax";
+import { AppHeader, CINEMAX, CategoryTile, Chip, PosterGrid, PosterRail, ScreenShell, SectionHeader, SkeletonGrid, ErrorState } from "@/components/cinemax";
+import { GENRE_OPTIONS } from "@/lib/catalog";
 import { titleToPoster } from "@/lib/moviebox";
 import { useMovieHome, useMovieTrending } from "@/lib/moviebox-client";
 import type { MovieTitle } from "@shared/moviebox";
@@ -17,6 +18,32 @@ const MODES: { key: ExploreMode; label: string }[] = [
   { key: "latest", label: "Latest" },
 ];
 
+const GRID_BATCH = 18;
+
+const GENRE_ICONS: Record<string, "local-fire-department" | "sentiment-very-satisfied" | "theater-comedy" | "visibility-off" | "auto-awesome" | "bolt" | "animation" | "movie" | "help-outline" | "favorite" | "gavel" | "explore"> = {
+  Action: "local-fire-department",
+  Comedy: "sentiment-very-satisfied",
+  Drama: "theater-comedy",
+  Horror: "visibility-off",
+  "Sci-Fi": "auto-awesome",
+  Thriller: "bolt",
+  Anime: "animation",
+  Animation: "movie",
+  Mystery: "help-outline",
+  Romance: "favorite",
+  Crime: "gavel",
+  Adventure: "explore",
+  Fantasy: "auto-awesome",
+};
+
+/**
+ * Browse screen. Its main Popular / Trending / Top rated / Latest list
+ * used to be a sideways horizontal rail showing ~3.5 posters; it is now
+ * the same vertical 3-column poster grid as the genre catalogs, batched
+ * 18 at a time with "Load more". The genre tiles and the TV Shows strip
+ * below stay as they are: they are navigation / a preview whose "Browse"
+ * action lands on the TV Shows grid.
+ */
 export default function ExploreScreen() {
   const router = useRouter();
   const [mode, setMode] = useState<ExploreMode>("popular");
@@ -47,53 +74,58 @@ export default function ExploreScreen() {
   const railLoading = mode === "trending" ? trending.isLoading : home.isLoading;
   const railError = mode === "trending" ? trending.isError : home.isError;
   const activeLabel = MODES.find((item) => item.key === mode)?.label ?? "Popular";
+  const [visibleCount, setVisibleCount] = useState(GRID_BATCH);
+  const visibleTitles = railTitles.slice(0, visibleCount);
+  const hasMore = railTitles.length > visibleCount;
 
   return (
     <ScreenShell>
       <AppHeader title="Explore" />
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 30 }}>
-        <Text style={{ color: CINEMAX.white, fontSize: 28, fontWeight: "900", paddingHorizontal: 16, marginTop: 10 }}>What are you in the mood for?</Text>
-        <Text style={{ color: CINEMAX.muted, fontSize: 13, paddingHorizontal: 16, marginTop: 6 }}>Browse the latest stories, series, and cinematic picks.</Text>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: 16, paddingTop: 20 }}>
-          {MODES.map((item) => (
-            <Chip key={item.key} label={item.label} active={mode === item.key} onPress={() => setMode(item.key)} />
-          ))}
-        </ScrollView>
-        <SectionHeader title={activeLabel} action="See all" onPress={openMovies} />
-        {railLoading ? <SkeletonRows count={3} /> : null}
-        {!railLoading && railError ? <ErrorState title="List unavailable" detail="Check your connection and try again." onRetry={() => { void home.refetch(); void trending.refetch(); }} /> : null}
-        {!railLoading && !railError && railTitles.length ? (
-          <PosterRail items={railTitles.map(titleToPoster)} onPress={(item) => openTitle(item.id)} />
-        ) : null}
-        {!railLoading && !railError && !railTitles.length ? <Text style={{ color: CINEMAX.muted, fontSize: 12, paddingHorizontal: 16 }}>No titles to show here yet.</Text> : null}
-        <SectionHeader title="More ways to watch" action="" />
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12, paddingHorizontal: 16 }}>
-          <CategoryTile label="Shorts" icon="smart-display" onPress={() => router.push("/shorts" as Href)} />
-          <CategoryTile label="Categories" icon="grid-view" onPress={() => router.push("/categories" as Href)} />
-        </View>
-        <SectionHeader title="Genres" action="See all" onPress={openMovies} />
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12, paddingHorizontal: 16 }}>
-          <CategoryTile label="Action" icon="local-fire-department" onPress={() => openGenre("Action")} />
-          <CategoryTile label="Comedy" icon="sentiment-very-satisfied" onPress={() => openGenre("Comedy")} />
-          <CategoryTile label="Drama" icon="theater-comedy" onPress={() => openGenre("Drama")} />
-          <CategoryTile label="Horror" icon="visibility-off" onPress={() => openGenre("Horror")} />
-          <CategoryTile label="Sci-fi" icon="auto-awesome" onPress={() => openGenre("Sci-Fi")} />
-          <CategoryTile label="Thriller" icon="bolt" onPress={() => openGenre("Thriller")} />
-          <CategoryTile label="Anime" icon="animation" onPress={() => openGenre("Anime")} />
-          <CategoryTile label="Animation" icon="movie" onPress={() => openGenre("Animation")} />
-          <CategoryTile label="Mystery" icon="help-outline" onPress={() => openGenre("Mystery")} />
-          <CategoryTile label="Romance" icon="favorite" onPress={() => openGenre("Romance")} />
-          <CategoryTile label="Crime" icon="gavel" onPress={() => openGenre("Crime")} />
-          <CategoryTile label="Adventure" icon="explore" onPress={() => openGenre("Adventure")} />
-          <CategoryTile label="Fantasy" icon="auto-awesome" onPress={() => openGenre("Fantasy")} />
-        </View>
-        <SectionHeader title="TV Shows" action="Browse" onPress={() => router.push("/tv-shows" as Href)} />
-        {allTitles.filter((title) => title.isSeries).length ? (
-          <PosterRail items={allTitles.filter((title) => title.isSeries).slice(0, 12).map(titleToPoster)} onPress={(item) => openTitle(item.id)} />
-        ) : (
-          <Text style={{ color: CINEMAX.muted, fontSize: 12, paddingHorizontal: 16 }}>Series from the catalog will appear here.</Text>
-        )}
-      </ScrollView>
+      <PosterGrid
+        items={visibleTitles.map(titleToPoster)}
+        onPress={(item) => openTitle(item.id)}
+        hasMore={hasMore}
+        onLoadMore={() => setVisibleCount((current) => current + GRID_BATCH)}
+        endLabel={railTitles.length ? `Showing all ${railTitles.length} titles` : undefined}
+        ListHeaderComponent={
+          <View style={{ marginHorizontal: -16 }}>
+            <Text style={{ color: CINEMAX.white, fontSize: 28, fontWeight: "900", paddingHorizontal: 16, marginTop: 10 }}>What are you in the mood for?</Text>
+            <Text style={{ color: CINEMAX.muted, fontSize: 13, paddingHorizontal: 16, marginTop: 6 }}>Browse the latest stories, series, and cinematic picks.</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: 16, paddingTop: 20 }}>
+              {MODES.map((item) => (
+                <Chip key={item.key} label={item.label} active={mode === item.key} onPress={() => { setMode(item.key); setVisibleCount(GRID_BATCH); }} />
+              ))}
+            </ScrollView>
+            <SectionHeader title={activeLabel} action="See all" onPress={openMovies} />
+          </View>
+        }
+        ListEmptyComponent={
+          railLoading ? <SkeletonGrid count={9} /> :
+          railError ? <ErrorState title="List unavailable" detail="Check your connection and try again." onRetry={() => { void home.refetch(); void trending.refetch(); }} /> :
+          <Text style={{ color: CINEMAX.muted, fontSize: 12, paddingHorizontal: 16 }}>No titles to show here yet.</Text>
+        }
+        ListFooterComponent={
+          <View style={{ marginHorizontal: -16 }}>
+            <SectionHeader title="More ways to watch" action="" />
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12, paddingHorizontal: 16 }}>
+              <CategoryTile label="Shorts" icon="smart-display" onPress={() => router.push("/shorts" as Href)} />
+              <CategoryTile label="Categories" icon="grid-view" onPress={() => router.push("/categories" as Href)} />
+            </View>
+            <SectionHeader title="Genres" action="See all" onPress={openMovies} />
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12, paddingHorizontal: 16 }}>
+              {GENRE_OPTIONS.map((genre) => (
+                <CategoryTile key={genre} label={genre} icon={GENRE_ICONS[genre]} onPress={() => openGenre(genre)} />
+              ))}
+            </View>
+            <SectionHeader title="TV Shows" action="Browse" onPress={() => router.push("/tv-shows" as Href)} />
+            {allTitles.filter((title) => title.isSeries).length ? (
+              <PosterRail items={allTitles.filter((title) => title.isSeries).slice(0, 12).map(titleToPoster)} onPress={(item) => openTitle(item.id)} />
+            ) : (
+              <Text style={{ color: CINEMAX.muted, fontSize: 12, paddingHorizontal: 16 }}>Series from the catalog will appear here.</Text>
+            )}
+          </View>
+        }
+      />
     </ScreenShell>
   );
 }

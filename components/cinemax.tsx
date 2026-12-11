@@ -2,7 +2,7 @@ import MaterialIcons from "@expo/vector-icons/MaterialIcons";
 import { Image as ExpoImage } from "expo-image";
 import { Href, useRouter } from "expo-router";
 import { PropsWithChildren, useEffect, useState } from "react";
-import { FlatList, ImageSourcePropType, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { ActivityIndicator, FlatList, ImageSourcePropType, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
 import { ScaledText as Text } from "@/components/scaled-text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import Svg, { Path } from "react-native-svg";
@@ -186,6 +186,77 @@ export function PosterRail({ items, onPress }: { items: PosterItem[]; onPress?: 
   );
 }
 
+/**
+ * Vertical poster grid — the one layout for every catalog screen (genre,
+ * Movies, TV Shows, Explore browse, Categories, actor filmography, search
+ * results). 3 columns in portrait, titles + year + rating under each
+ * poster, vertical scroll, "Load more" footer plus auto load on scroll.
+ * Home / preview rails deliberately stay horizontal: they are teasers
+ * with a "See all" that lands on one of these grids.
+ */
+export function PosterGrid({
+  items,
+  onPress,
+  numColumns = 3,
+  hasMore = false,
+  loadingMore = false,
+  onLoadMore,
+  endLabel,
+  ListHeaderComponent,
+  ListFooterComponent,
+  ListEmptyComponent,
+}: {
+  items: PosterItem[];
+  onPress?: (item: PosterItem, index: number) => void;
+  numColumns?: number;
+  hasMore?: boolean;
+  loadingMore?: boolean;
+  onLoadMore?: () => void;
+  endLabel?: string;
+  ListHeaderComponent?: React.ReactElement | null;
+  ListFooterComponent?: React.ReactElement | null;
+  ListEmptyComponent?: React.ReactElement | null;
+}) {
+  const { width } = useWindowDimensions();
+  const gap = 8;
+  const columnWidth = Math.floor((width - DESIGN.edge * 2 - gap * (numColumns - 1)) / numColumns);
+  return (
+    <FlatList
+      data={items}
+      keyExtractor={(item, index) => `${item.id ?? item.title}-${index}`}
+      numColumns={numColumns}
+      showsVerticalScrollIndicator={false}
+      style={{ flex: 1 }}
+      contentContainerStyle={{ paddingHorizontal: DESIGN.edge, paddingTop: 12, paddingBottom: 30 }}
+      columnWrapperStyle={{ gap, marginBottom: 14 }}
+      initialNumToRender={12}
+      maxToRenderPerBatch={12}
+      windowSize={7}
+      onEndReached={() => { if (hasMore && !loadingMore) onLoadMore?.(); }}
+      onEndReachedThreshold={0.5}
+      ListHeaderComponent={ListHeaderComponent}
+      ListEmptyComponent={ListEmptyComponent}
+      ListFooterComponent={
+        <>
+          {loadingMore ? <ActivityIndicator color={CINEMAX.red} style={{ marginVertical: 16 }} /> : null}
+          {!loadingMore && hasMore ? (
+            <Pressable onPress={onLoadMore} style={({ pressed }) => [{ paddingVertical: 13, borderRadius: 20, alignItems: "center", backgroundColor: CINEMAX.surfaceRaised }, pressed && styles.pressed]}>
+              <Text style={{ color: CINEMAX.white, fontWeight: "900" }}>Load more</Text>
+            </Pressable>
+          ) : null}
+          {!loadingMore && !hasMore && items.length > 0 && endLabel ? (
+            <Text style={{ color: CINEMAX.muted, fontSize: 11, textAlign: "center", marginTop: 6 }}>{endLabel}</Text>
+          ) : null}
+          {ListFooterComponent}
+        </>
+      }
+      renderItem={({ item, index }) => (
+        <PosterCard title={item.title} meta={item.meta} image={item.image} fallbackImage={item.fallbackImage} progress={item.progress} width={columnWidth} onPress={() => onPress?.(item, index)} />
+      )}
+    />
+  );
+}
+
 export function SkeletonRail({ title = true }: { title?: boolean }) {
   return (
     <View>
@@ -356,10 +427,10 @@ export function ChoiceRow<T extends string>({ title, subtitle, options, value, o
   );
 }
 
-export function SkeletonGrid() {
+export function SkeletonGrid({ count = 9 }: { count?: number }) {
   return (
     <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, paddingHorizontal: 16, paddingTop: 12 }}>
-      {[0, 1, 2, 3, 4, 5].map((index) => (
+      {Array.from({ length: count }, (_, index) => (
         <View key={index} style={{ width: "31.5%", gap: 6, marginBottom: 8 }}>
           <View style={{ aspectRatio: 0.7, borderRadius: 10, backgroundColor: CINEMAX.surface }} />
           <View style={{ width: "80%", height: 12, borderRadius: 5, backgroundColor: CINEMAX.surfaceRaised }} />
