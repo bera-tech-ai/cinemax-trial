@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import androidx.annotation.Keep
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
@@ -44,6 +45,7 @@ import java.util.UUID
  * player is used. Movies and drama stay on expo-video.
  */
 @UnstableApi
+@Keep
 class CinemaxLivePlayerView(context: Context, appContext: AppContext) : ExpoView(context, appContext) {
   val onStatusChange by EventDispatcher<Map<String, Any?>>()
 
@@ -282,6 +284,7 @@ class CinemaxLivePlayerView(context: Context, appContext: AppContext) : ExpoView
 }
 
 @UnstableApi
+@Keep
 class CinemaxLivePlayerModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("CinemaxLivePlayer")
