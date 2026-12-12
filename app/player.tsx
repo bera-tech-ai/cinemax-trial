@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Animated, PanResponder, Platform, Pressable, StatusBar, View } from "react-native";
 import { ScaledText as Text } from "@/components/scaled-text";
 import * as Brightness from "expo-brightness";
+import * as FileSystem from "expo-file-system/legacy";
 import * as ScreenOrientation from "expo-screen-orientation";
 
 import { CINEMAX, Icon, ScreenShell } from "@/components/cinemax";
@@ -12,6 +13,7 @@ import { listHistory, resumePosition, saveProgress } from "@/lib/library";
 import type { HistoryItem } from "@/lib/library";
 import { listDownloads } from "@/lib/downloads";
 import type { DownloadRecord } from "@/lib/downloads";
+import { findSubtitleDownloadRecord, orderedOfflineSubtitleUris, parseSubtitles, type Cue } from "@/lib/subtitles";
 import { useMovieDetail, useMoviePlayback } from "@/lib/moviebox-client";
 import { trpc } from "@/lib/trpc";
 import { refetchSportChannels, useSportChannels } from "@/lib/sport-channels";
@@ -28,7 +30,6 @@ import type { MovieStream, MovieSubtitle } from "@shared/moviebox";
 // defaults the working provider app sends), channel suffix headers on top.
 const PLAYER_REFERER = "https://123movienow.cc/";
 
-type Cue = { start: number; end: number; text: string };
 type PanelKind = "quality" | "subtitles" | "speed" | "servers" | null;
 
 const SPEED_OPTIONS = [0.5, 0.75, 1, 1.25, 1.5, 2];
@@ -42,24 +43,6 @@ function contentTypeFor(url: string): "auto" | "hls" | "dash" {
 
 function isProxyableHost(url: string): boolean {
   try { return /(^|\.)hakunaymatata\.com$/i.test(new URL(url).hostname); } catch { return false; }
-}
-
-function subtitleSeconds(value: string): number {
-  const [hours, minutes, seconds] = value.replace(",", ".").split(":").map(Number);
-  return (hours * 3600) + (minutes * 60) + seconds;
-}
-
-function parseSubtitles(raw: string): Cue[] {
-  return raw.replace(/^\uFEFF/, "").split(/\r?\n\s*\r?\n/).flatMap((block) => {
-    const lines = block.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
-    const timing = lines.findIndex((line) => line.includes("-->"));
-    if (timing < 0) return [];
-    const [startRaw, endRaw] = lines[timing].split("-->").map((part) => part.trim().split(/\s+/)[0]);
-    const start = subtitleSeconds(startRaw);
-    const end = subtitleSeconds(endRaw);
-    const text = lines.slice(timing + 1).join("\n").replace(/<[^>]+>/g, "");
-    return Number.isFinite(start) && Number.isFinite(end) && text ? [{ start, end, text }] : [];
-  });
 }
 
 function formatTime(totalSeconds: number): string {
@@ -141,6 +124,7 @@ export default function PlayerScreen() {
   const [selectedStream, setSelectedStream] = useState<number | null>(null);
   const [subtitleKey, setSubtitleKey] = useState("");
   const [cues, setCues] = useState<Cue[]>([]);
+  const [subtitleError, setSubtitleError] = useState("");
   const [caption, setCaption] = useState("");
   const [resume, setResume] = useState(0);
   const [playerReady, setPlayerReady] = useState(false);
@@ -338,27 +322,61 @@ export default function PlayerScreen() {
 
   useEffect(() => {
     let active = true;
-    if (!subtitleSourceUrl) return;
+    // A downloaded copy reads its subtitles from disk (below). Running the
+    // online fetch too let a failed offline request clear the disk cues.
+    if (!subtitleSourceUrl || localMedia) return;
     const directUrl = selectedSubtitle?.url;
     const load = async (target: string) => { const response = await fetch(target); if (!response.ok) throw new Error("Subtitle request failed"); return response.text(); };
     void load(subtitleSourceUrl)
       .catch(() => (directUrl && directUrl !== subtitleSourceUrl ? load(directUrl) : Promise.reject(new Error("Subtitle request failed"))))
-      .then((raw) => { if (active) setCues(parseSubtitles(raw)); })
-      .catch(() => { if (active) setCues([]); });
+      .then((raw) => { if (active) { setCues(parseSubtitles(raw)); setSubtitleError(""); } })
+      .catch(() => { if (active) { setCues([]); setSubtitleError("Subtitles unavailable — they could not be loaded."); } });
     return () => { active = false; };
-  }, [subtitleSourceUrl, selectedSubtitle?.url]);
+  }, [subtitleSourceUrl, selectedSubtitle?.url, localMedia]);
 
   // Offline subtitles: a downloaded copy carries its subtitle files; when
   // playing locally (or the online list is empty) read cues from disk.
+  // fetch() of a file:// URI is unreliable in React Native, so read the
+  // file with expo-file-system and only fall back to fetch. Candidates are
+  // tried English-first until one parses; failure is shown, not silent.
   useEffect(() => {
     if (!localMedia && subtitleList.length) return;
-    const record = downloadRecords.find((entry) => entry.subjectId === id && entry.season === seasonNumber && entry.episode === episodeNumber && entry.subtitleUris?.length);
-    const uri = record?.subtitleUris?.[0];
-    if (!uri) return;
+    if (subtitleTouched.current && !subtitleKey) return;
+    const record = findSubtitleDownloadRecord(downloadRecords, {
+      subjectId: id,
+      season: seasonNumber,
+      episode: episodeNumber,
+      localUri: localMedia ? mediaSourceUrl : undefined,
+      title: displayTitle,
+    });
+    const candidates = orderedOfflineSubtitleUris(record?.subtitleUris, record?.subtitleTracks);
+    if (!candidates.length) {
+      if (localMedia) setSubtitleError("No subtitles were saved with this download. Re-download with Video + subtitles to add them.");
+      return;
+    }
     let active = true;
-    void fetch(uri).then((response) => response.text()).then((raw) => { if (active) setCues(parseSubtitles(raw)); }).catch(() => undefined);
+    const readLocal = async (uri: string): Promise<string> => {
+      if (/^file:/i.test(uri)) {
+        try { return await FileSystem.readAsStringAsync(uri); } catch { /* fall through to fetch */ }
+      }
+      const response = await fetch(uri);
+      if (!response.ok) throw new Error("Subtitle file could not be read");
+      return response.text();
+    };
+    void (async () => {
+      for (const uri of candidates) {
+        try {
+          const parsed = parseSubtitles(await readLocal(uri));
+          if (parsed.length) {
+            if (active) { setCues(parsed); setSubtitleError(""); }
+            return;
+          }
+        } catch { /* try the next saved track */ }
+      }
+      if (active) { setCues([]); setSubtitleError("Downloaded subtitles could not be read. Re-download with Video + subtitles."); }
+    })();
     return () => { active = false; };
-  }, [downloadRecords, id, seasonNumber, episodeNumber, localMedia, subtitleList.length]);
+  }, [downloadRecords, id, seasonNumber, episodeNumber, localMedia, mediaSourceUrl, displayTitle, subtitleList.length, subtitleKey]);
 
   useEffect(() => {
     if (!subtitleKey) { Reflect.set(player as object, "subtitleTrack", null); return; }
@@ -824,7 +842,10 @@ export default function PlayerScreen() {
         });
       });
     } else if (panel === "subtitles") {
-      rows.push({ key: "off", label: "Off", active: !subtitleKey, onPress: () => { subtitleTouched.current = true; setSubtitleKey(""); setPanel(null); pokeControls(); } });
+      rows.push({ key: "off", label: "Off", active: !subtitleKey && !cues.length, onPress: () => { subtitleTouched.current = true; setSubtitleKey(""); setCues([]); setCaption(""); setPanel(null); pokeControls(); } });
+      if (localMedia && cues.length) {
+        rows.push({ key: "downloaded", label: "Downloaded subtitles", detail: "Saved with this download", active: true, onPress: () => { setPanel(null); pokeControls(); } });
+      }
       subtitleList.slice(0, 12).forEach((item) => {
         const key = item.code || item.language;
         rows.push({ key: item.url, label: item.language, detail: item.code?.toUpperCase(), active: subtitleKey === key, onPress: () => { subtitleTouched.current = true; setSubtitleKey(key); setPanel(null); pokeControls(); } });
@@ -854,6 +875,7 @@ export default function PlayerScreen() {
         <Pressable onPress={() => setPanel(null)} style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, backgroundColor: "rgba(0,0,0,0.45)" }} />
         <Animated.View style={{ position: "absolute", left: 0, right: 0, bottom: 0, backgroundColor: "rgba(12,12,12,0.97)", borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingHorizontal: 18, paddingTop: 14, paddingBottom: 22, transform: [{ translateY: panelAnim.interpolate({ inputRange: [0, 1], outputRange: [140, 0] }) }] }}>
           <Text style={{ color: "#FFFFFF", fontSize: 14, fontWeight: "900", marginBottom: 8 }}>{panel === "quality" ? "Quality" : panel === "subtitles" ? "Subtitles" : panel === "servers" ? "Servers — tap to switch" : "Playback speed"}</Text>
+          {panel === "subtitles" && subtitleError ? <Text style={{ color: "#FF8A8E", fontSize: 12, lineHeight: 17, marginBottom: 8 }}>{subtitleError}</Text> : null}
           {rows.map((row) => (
             <Pressable key={row.key} onPress={row.onPress} style={{ flexDirection: "row", alignItems: "center", paddingVertical: 11, gap: 10 }}>
               <View style={{ flex: 1 }}>
@@ -1044,10 +1066,10 @@ export default function PlayerScreen() {
                   <Icon name="speed" size={19} color={CINEMAX.white} />
                   <Text style={{ color: "#FFFFFF", fontSize: 11, fontWeight: "800" }}>{rate === 1 ? "1.0x" : `${rate}x`}</Text>
                 </Pressable>
-                {subtitleList.length ? (
+                {subtitleList.length || localMedia ? (
                   <Pressable onPress={() => openPanel("subtitles")} style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 9, paddingVertical: 7, borderRadius: 12 }}>
-                    <Icon name="closed-caption" size={19} color={subtitleKey ? CINEMAX.red : CINEMAX.white} />
-                    <Text style={{ color: "#FFFFFF", fontSize: 11, fontWeight: "800" }}>{selectedSubtitle ? selectedSubtitle.language : "Off"}</Text>
+                    <Icon name="closed-caption" size={19} color={subtitleKey || cues.length ? CINEMAX.red : CINEMAX.white} />
+                    <Text style={{ color: "#FFFFFF", fontSize: 11, fontWeight: "800" }}>{localMedia && cues.length ? "Downloaded" : selectedSubtitle ? selectedSubtitle.language : "Off"}</Text>
                   </Pressable>
                 ) : null}
                 {isLive && serverList.length > 1 ? (

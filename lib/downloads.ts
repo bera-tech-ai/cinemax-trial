@@ -6,6 +6,7 @@ import * as MediaLibrary from "expo-media-library/legacy";
 import { Platform } from "react-native";
 
 import type { MovieSubtitle } from "@shared/moviebox";
+import { orderSubtitlesEnglishFirst, type SubtitleTrackMeta } from "@/lib/subtitles";
 import { getApiBaseUrl } from "@/constants/oauth";
 import { notifyDownloadComplete, requestNotificationPermission } from "@/lib/notifications";
 import { getSettings } from "@/lib/library";
@@ -38,6 +39,8 @@ export type DownloadRecord = {
   partUri?: string;
   subtitleUris?: string[];
   subtitleUrls?: string[];
+  /** Language of each subtitleUrls entry, same order (English first). */
+  subtitleTracks?: SubtitleTrackMeta[];
   resumeData?: string;
   nativeDownloadId?: number;
   nativeSubtitleDownloadIds?: number[];
@@ -327,7 +330,11 @@ async function runNativeRecord(record: DownloadRecord, subtitleUrls: string[] = 
     const extension = subtitleExtension(subtitleUrl);
     const subtitleRequest = parseStreamRequest(subtitleUrl);
     const subtitleRecordId = `${record.id}-subtitle-${index}`;
-    await startBackgroundDownload({ url: subtitleRequest.url, filename: `${baseName}.${index}${extension}`, title: `${record.title} subtitles`, description: "Downloading subtitles for offline viewing", headers: { ...MEDIA_HEADERS, ...subtitleRequest.headers }, recordId: subtitleRecordId, notificationsEnabled: false });
+    // Keep the language in the filename (like the non-native path) so the
+    // player can pick the English file instead of blindly taking index 0.
+    const track = record.subtitleTracks?.[index];
+    const languageToken = safeName(track?.code || track?.language || "");
+    await startBackgroundDownload({ url: subtitleRequest.url, filename: `${baseName}.${index}${languageToken ? `-${languageToken}` : ""}${extension}`, title: `${record.title} subtitles`, description: "Downloading subtitles for offline viewing", headers: { ...MEDIA_HEADERS, ...subtitleRequest.headers }, recordId: subtitleRecordId, notificationsEnabled: false });
     nativeSubtitleRecordIds.push(subtitleRecordId);
   }
   const active: DownloadRecord = { ...record, nativeDownloadId: started.id ?? undefined, nativeSubtitleDownloadIds: undefined, nativeSubtitleRecordIds: nativeSubtitleRecordIds.length ? nativeSubtitleRecordIds : undefined, status: started.id ? "downloading" : "queued", error: undefined, updatedAt: now() };
@@ -380,11 +387,19 @@ export async function startEpisodeDownload(input: { subjectId: string; detailPat
   if (prefs?.wifiOnlyDownloads && !(await isWifi())) throw new Error("Wi-Fi only downloads is on. Connect to Wi-Fi or turn it off in Settings.");
   if (!isDownloadableStream({ url: input.url })) throw new Error("Choose an MP4 quality for offline download. HLS and DASH streams are playback-only.");
 
+  // English first (the player's streaming default), capped at 8 tracks;
+  // track metadata stays aligned with subtitleUrls for offline selection.
+  const orderedSubtitles = input.includeExtras
+    ? orderSubtitlesEnglishFirst(input.subtitles.filter((subtitle) => subtitle.url)).slice(0, 8)
+    : [];
+  const subtitleUrls = orderedSubtitles.map((subtitle) => subtitle.url);
+  const subtitleTracks: SubtitleTrackMeta[] = orderedSubtitles.map((subtitle) => ({ code: subtitle.code ?? "", language: subtitle.language ?? "" }));
+
   const id = `${input.subjectId}-${input.season}-${input.episode}-${input.quality}`.replace(/[^A-Za-z0-9_-]/g, "_");
   const existing = (await listDownloads()).find((item) => item.id === id);
   if (existing?.status === "completed" || existing?.status === "downloading" || existing?.status === "queued") return existing;
   if (existing) {
-    const refreshed = { ...existing, title: input.title, seriesTitle: input.seriesTitle, episodeTitle: input.episodeTitle, url: input.url, subtitleUrls: input.includeExtras ? input.subtitles.map((subtitle) => subtitle.url).filter(Boolean).slice(0, 8) : [], includeExtras: input.includeExtras, updatedAt: now() };
+    const refreshed = { ...existing, title: input.title, seriesTitle: input.seriesTitle, episodeTitle: input.episodeTitle, url: input.url, subtitleUrls, subtitleTracks, includeExtras: input.includeExtras, updatedAt: now() };
     await upsert(refreshed);
     return resumeDownload(refreshed.id, input.onProgress);
   }
@@ -401,7 +416,8 @@ export async function startEpisodeDownload(input: { subjectId: string; detailPat
     season: input.season,
     episode: input.episode,
     url: input.url,
-    subtitleUrls: input.includeExtras ? input.subtitles.map((subtitle) => subtitle.url).filter(Boolean).slice(0, 8) : [],
+    subtitleUrls,
+    subtitleTracks,
     includeExtras: input.includeExtras,
     status: "queued",
     percent: 0,
@@ -416,13 +432,12 @@ export async function startEpisodeDownload(input: { subjectId: string; detailPat
     const result = await resumeDownload(record.id, input.onProgress);
     if (result.status !== "completed") return result;
 
-    if (input.includeExtras && input.subtitles.length) {
+    if (input.includeExtras && orderedSubtitles.length) {
       const subtitleUris: string[] = [];
       const baseName = `${safeName(input.title)}${episodeLabel(input.season, input.episode)}-${safeName(input.quality)}`;
-      for (const [index, subtitle] of input.subtitles.slice(0, 8).entries()) {
-        if (!subtitle.url) continue;
+      for (const [index, subtitle] of orderedSubtitles.entries()) {
         const ext = subtitleExtension(subtitle.url);
-        const name = `${baseName}.${safeName(subtitle.code || subtitle.language) || `sub${index}`}${ext}`;
+        const name = `${baseName}.${index}-${safeName(subtitle.code || subtitle.language) || `sub${index}`}${ext}`;
         const subtitleRequest = parseStreamRequest(subtitle.url);
         const subtitleResult = await FileSystem.downloadAsync(subtitleRequest.url, `${DOWNLOAD_DIR}${name}`, { headers: { ...MEDIA_HEADERS, ...subtitleRequest.headers } });
         subtitleUris.push(subtitleResult.uri);
