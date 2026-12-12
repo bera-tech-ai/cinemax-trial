@@ -21,7 +21,8 @@ import { liveStreamHeaders, nextUntriedServer, parseStreamHeaders, resolveStream
 import { CinemaxLivePlayerView, isLivePlayerSupported } from "@/modules/cinemax-live-player";
 
 type LiveServer = { name: string; url: string; tag?: string; scheme?: string; api?: string; tokenApi?: string; drm?: boolean };
-import { dataSaverActive, getPrefs, type AppPrefs } from "@/lib/prefs";
+import { dataSaverActive, getPrefs, savePrefs, type AppPrefs } from "@/lib/prefs";
+import { expoContentFit, isVideoFit, nextVideoFit, videoFitLabel, type VideoFit } from "@/lib/video-fit";
 import { shareTitle, shareTitleWhatsApp } from "@/lib/share";
 import type { MovieStream, MovieSubtitle } from "@shared/moviebox";
 
@@ -112,12 +113,13 @@ export default function PlayerScreen() {
   const useNativeLive = isLive && isLivePlayerSupported();
   const [nativePlaying, setNativePlaying] = useState(true);
   const [nativeVolume, setNativeVolume] = useState(1);
+  const [videoFit, setVideoFit] = useState<VideoFit>("fit");
   const [serverUrl, setServerUrl] = useState("");
   const playback = useMoviePlayback({ subjectId: id, detailPath: String(detailPath ?? ""), season: seasonNumber, episode: episodeNumber }, { enabled: Boolean(id) && !directRaw, retry: 2, staleTime: 0, refetchOnMount: "always" });
   const streams: MovieStream[] = useMemo(() => playback.data?.streams ?? [], [playback.data?.streams]);
   const [prefs, setPrefs] = useState<AppPrefs | null>(null);
   const [saver, setSaver] = useState(false);
-  useEffect(() => { void getPrefs().then(setPrefs).catch(() => undefined); void dataSaverActive().then(setSaver).catch(() => undefined); }, []);
+  useEffect(() => { void getPrefs().then((loaded) => { setPrefs(loaded); if (isVideoFit(loaded.videoFit)) setVideoFit(loaded.videoFit); }).catch(() => undefined); void dataSaverActive().then(setSaver).catch(() => undefined); }, []);
   const targetResolution = saver ? 360 : prefs && prefs.defaultQuality !== "auto" ? Number(prefs.defaultQuality) : 720;
   const preferredStream = useMemo(() => streams.reduce((best: { index: number; distance: number } | null, stream: MovieStream, index: number) => { const distance = stream.resolution > 0 ? Math.abs(stream.resolution - targetResolution) : 10000; return !best || distance < best.distance ? { index, distance } : best; }, null as { index: number; distance: number } | null), [streams, targetResolution]);
   const subtitleList: MovieSubtitle[] = useMemo(() => playback.data?.subtitles ?? [], [playback.data?.subtitles]);
@@ -540,16 +542,22 @@ export default function PlayerScreen() {
     Animated.timing(panelAnim, { toValue: panel ? 1 : 0, duration: 220, useNativeDriver: true }).start();
   }, [panelAnim, panel]);
 
+  // The centre icon and auto-hide follow the player actually on screen:
+  // native live reports through nativePlaying, movies through isPlaying.
+  // Reading the expo player during live sport desynced the pause icon
+  // (it showed play while the match was playing and vice versa).
+  const effectivePlaying = useNativeLive ? nativePlaying : isPlaying;
+
   // Auto-hide the bars a few seconds after the last interaction, like MovieBox.
   useEffect(() => {
-    if (!controlsVisible || !isPlaying || panel || scrubbing || locked) return;
+    if (!controlsVisible || !effectivePlaying || panel || scrubbing || locked) return;
     const timer = setTimeout(() => hideControls(), 3500);
     return () => clearTimeout(timer);
-  }, [controlsVisible, controlsNonce, isPlaying, panel, scrubbing, locked, hideControls]);
+  }, [controlsVisible, controlsNonce, effectivePlaying, panel, scrubbing, locked, hideControls]);
 
   // UI progress ticker (the data-saving listener above keeps its own cadence).
   useEffect(() => {
-    if (!playerReady) return;
+    if (!playerReady || useNativeLive) return;
     const subscription = player.addListener("playingChange", ({ isPlaying: playing }) => setIsPlaying(playing));
     setIsPlaying(player.playing);
     const interval = setInterval(() => {
@@ -558,7 +566,7 @@ export default function PlayerScreen() {
       if (!scrubbing) setUiPosition(player.currentTime || 0);
     }, 400);
     return () => { subscription.remove(); clearInterval(interval); };
-  }, [player, playerReady, scrubbing]);
+  }, [player, playerReady, scrubbing, useNativeLive]);
 
   // Remember the device brightness so gestures can adjust it and leaving the
   // player restores it.
@@ -726,7 +734,8 @@ export default function PlayerScreen() {
       if (lockedRef.current) { pokeControls(); return; }
       const width = state.width || 360;
       const x = gesture.x0;
-      if (x < width * 0.35) handleSideTap("left");
+      if (isLive) toggleControls();
+      else if (x < width * 0.35) handleSideTap("left");
       else if (x > width * 0.65) handleSideTap("right");
       else toggleControls();
     },
@@ -919,6 +928,7 @@ export default function PlayerScreen() {
               style={{ width: "100%", height: "100%" }}
               playing={nativePlaying}
               volume={nativeVolume}
+              resizeMode={videoFit}
               source={{
                 url: streamUrl,
                 scheme: currentLiveServer?.scheme ?? "",
@@ -933,12 +943,13 @@ export default function PlayerScreen() {
                   setFailoverMessage("");
                   setFailoverExhausted(false);
                 } else if (nativeEvent.status === "playing") setIsPlaying(true);
-                else if (nativeEvent.status === "paused") setIsPlaying(false);
+                // "paused" also fires while buffering; nativePlaying (the
+                // viewer's intent) drives the icon, so ignore it here.
                 else if (nativeEvent.status === "error") void handleLiveError(nativeEvent.error || "The stream failed to play.");
               }}
             />
           ) : (
-            <VideoView ref={videoRef} player={player} style={{ width: "100%", height: "100%" }} fullscreenOptions={{ enable: false }} nativeControls={false} allowsPictureInPicture contentFit="contain" />
+            <VideoView ref={videoRef} player={player} style={{ width: "100%", height: "100%" }} fullscreenOptions={{ enable: false }} nativeControls={false} allowsPictureInPicture contentFit={expoContentFit(videoFit)} />
           )}
           {/* Gesture layer: taps toggle the bars, double-taps skip, swipes scrub / set brightness & volume. */}
           <View {...gestureHandlers.panHandlers} style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, zIndex: 5 }} />
@@ -1018,7 +1029,7 @@ export default function PlayerScreen() {
                   </Pressable>
                 ) : null}
                 <Pressable onPress={togglePlay} style={{ width: 68, height: 68, borderRadius: 34, backgroundColor: "#FFFFFF", alignItems: "center", justifyContent: "center" }}>
-                  <Icon name={isPlaying ? "pause" : "play-arrow"} size={36} color="#000000" />
+                  <Icon name={effectivePlaying ? "pause" : "play-arrow"} size={36} color="#000000" />
                 </Pressable>
                 {!isLive ? (
                   <Pressable onPress={() => { seekBy(10); pokeControls(); }} style={{ width: 52, height: 52, borderRadius: 26, backgroundColor: "rgba(0,0,0,0.45)", alignItems: "center", justifyContent: "center" }}>
@@ -1079,6 +1090,21 @@ export default function PlayerScreen() {
                   </Pressable>
                 ) : null}
                 <View style={{ flex: 1 }} />
+                <Pressable
+                  accessibilityLabel={`Video size: ${videoFitLabel(videoFit)}. Tap to change.`}
+                  onPress={() => {
+                    const next = nextVideoFit(videoFit);
+                    setVideoFit(next);
+                    void savePrefs({ videoFit: next }).catch(() => undefined);
+                    setIndicator({ kind: "seek", value: 1, text: next === "fit" ? "Fit — whole picture" : next === "fill" ? "Fill — full and wide" : "Stretch — full screen" });
+                    setTimeout(() => setIndicator(null), 1100);
+                    pokeControls();
+                  }}
+                  style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 9, paddingVertical: 7, borderRadius: 12 }}
+                >
+                  <Icon name="aspect-ratio" size={20} color={videoFit === "fit" ? CINEMAX.white : CINEMAX.red} />
+                  <Text style={{ color: "#FFFFFF", fontSize: 11, fontWeight: "800" }}>{videoFitLabel(videoFit)}</Text>
+                </Pressable>
                 <Pressable
                   onPress={() => {
                     if (isFullscreen) { ignoreRotateRef.current = true; setIsFullscreen(false); }

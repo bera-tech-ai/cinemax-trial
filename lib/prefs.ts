@@ -1,4 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import type { VideoFit } from "./video-fit";
 
 export type AppPrefs = {
   defaultQuality: "auto" | "360" | "480" | "720" | "1080";
@@ -12,6 +13,7 @@ export type AppPrefs = {
   notifDrama: boolean;
   dataSaver: "auto" | "on" | "off";
   largerText: boolean;
+  videoFit: VideoFit;
 };
 export const DEFAULT_PREFS: AppPrefs = {
   defaultQuality: "auto",
@@ -25,6 +27,7 @@ export const DEFAULT_PREFS: AppPrefs = {
   notifDrama: true,
   dataSaver: "auto",
   largerText: false,
+  videoFit: "fit",
 };
 const KEY = "cinemax:prefs";
 let cached: AppPrefs | null = null;

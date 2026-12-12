@@ -18,6 +18,8 @@ type LivePlayerViewProps = ViewProps & {
   source: LivePlayerSource;
   playing?: boolean;
   volume?: number;
+  /** fit = letterbox, fill = crop to fill (no black bars), stretch = fill distorting. */
+  resizeMode?: "fit" | "fill" | "stretch";
   onStatusChange?: (event: LivePlayerStatusEvent) => void;
 };
 

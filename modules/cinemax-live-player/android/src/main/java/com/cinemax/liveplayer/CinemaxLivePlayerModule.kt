@@ -18,6 +18,7 @@ import androidx.media3.exoplayer.drm.DefaultDrmSessionManager
 import androidx.media3.exoplayer.drm.FrameworkMediaDrm
 import androidx.media3.exoplayer.drm.LocalMediaDrmCallback
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.modules.Module
@@ -110,8 +111,24 @@ class CinemaxLivePlayerView(context: Context, appContext: AppContext) : ExpoView
   }
 
   fun setPlaying(playing: Boolean) {
+    val resuming = playing && !wantPlaying
     wantPlaying = playing
-    player?.playWhenReady = playing
+    val exoPlayer = player
+    if (resuming && exoPlayer != null && exoPlayer.isCurrentMediaItemLive) {
+      // Resume at the live edge: resuming where the viewer paused leaves
+      // playback minutes behind live, and once those segments expire from
+      // the playlist the picture freezes/buffers instead of playing.
+      exoPlayer.seekToDefaultPosition()
+    }
+    exoPlayer?.playWhenReady = playing
+  }
+
+  fun setResizeMode(mode: String?) {
+    playerView.resizeMode = when (mode) {
+      "fill" -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+      "stretch" -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+      else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+    }
   }
 
   fun setVolume(value: Float) {
@@ -299,6 +316,9 @@ class CinemaxLivePlayerModule : Module() {
       }
       Prop("volume") { view: CinemaxLivePlayerView, volume: Double? ->
         view.setVolume((volume ?: 1.0).toFloat())
+      }
+      Prop("resizeMode") { view: CinemaxLivePlayerView, resizeMode: String? ->
+        view.setResizeMode(resizeMode)
       }
       OnViewDestroys { view: CinemaxLivePlayerView ->
         view.destroy()
