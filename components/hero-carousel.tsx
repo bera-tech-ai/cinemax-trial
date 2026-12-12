@@ -7,6 +7,7 @@ import { ScaledText as Text } from "@/components/scaled-text";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 
 import { CINEMAX, Icon } from "@/components/cinemax";
+import { HeroFestiveOverlay } from "@/components/festive";
 import { artworkChain } from "@/lib/artwork";
 import { fetchMovieDetail } from "@/lib/moviebox-client";
 import type { MovieDetail, MovieTitle } from "@shared/moviebox";
@@ -337,6 +338,8 @@ export function HeroCarousel({
           />
         )}
       />
+
+      <HeroFestiveOverlay width={width} height={HERO_HEIGHT} />
 
       {titles.length > 1 ? (
         <>

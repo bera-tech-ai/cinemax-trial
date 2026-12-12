@@ -73,7 +73,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create ui-v27 app-release.apk app-release-universal.apk \
-            --title "Cinemax 1.3.21 — Genre catalog is a vertical grid" \
-            --notes "Genre catalog fixed: Movies / TV Shows genre screens (Comedy and all 13 genres), Explore browse, Categories and actor filmography are now vertical 3-column poster grids with titles, year and rating under each poster, skeleton grid while loading, and Load more / auto-load paging — no more sideways row with ~3.5 posters and empty space below. Kids-profile filtering kept. Not phone-verified yet. app-release.apk is the smaller arm64 build for modern phones; app-release-universal.apk is the fallback for older devices." \
-          || gh release upload ui-v27 app-release.apk app-release-universal.apk --clobber
+          # Tag comes from the release branch (release/ui-v29 -> ui-v29);
+          # a manual dispatch from any other branch falls back to the
+          # app version so it still publishes somewhere sensible.
+          branch="${GITHUB_REF_NAME}"
+          version="$(grep -o 'version: "[^"]*"' app.config.ts | head -1 | cut -d'"' -f2)"
+          case "$branch" in
+            release/*) tag="${branch#release/}" ;;
+            *) tag="manual-v${version}" ;;
+          esac
+          echo "Publishing Cinemax ${version} as release ${tag} (branch ${branch})"
+          gh release create "$tag" app-release.apk app-release-universal.apk \
+            --title "Cinemax ${version}" \
+            --notes "Cinemax ${version} Android build. app-release.apk is the smaller arm64 build for modern phones; app-release-universal.apk is the fallback for older devices. Not phone-verified yet." \
+          || gh release upload "$tag" app-release.apk app-release-universal.apk --clobber

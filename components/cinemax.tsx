@@ -7,7 +7,7 @@ import { ScaledText as Text } from "@/components/scaled-text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import Svg, { Path } from "react-native-svg";
 import { getActiveProfile, subscribeProfile, type Profile } from "@/lib/profiles";
-import { SantaHat } from "@/components/festive";
+import { FestiveFloatingHat, FestiveSectionIcon, SantaHat, type FestiveSectionIconKind } from "@/components/festive";
 
 export const CINEMAX = {
   bg: "#050505",
@@ -113,10 +113,12 @@ export function AppHeader({ title, showBack = false, action }: { title?: string;
   );
 }
 
-export function SectionHeader({ title, action = "See all", onPress }: { title: string; action?: string; onPress?: () => void }) {
+export function SectionHeader({ title, action = "See all", onPress, festive }: { title: string; action?: string; onPress?: () => void; festive?: FestiveSectionIconKind }) {
   return (
     <View style={styles.sectionHeader}>
+      {festive ? <FestiveSectionIcon kind={festive} /> : null}
       <Text style={[styles.sectionTitle, { color: CINEMAX.white }]}>{title}</Text>
+      {festive === "holly" ? <FestiveFloatingHat /> : null}
       {onPress ? (
         <Pressable onPress={onPress} hitSlop={10}>
           <Text style={[styles.sectionAction, { color: CINEMAX.white }]}>{action} ›</Text>

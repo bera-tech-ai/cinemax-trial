@@ -47,7 +47,7 @@ function PopularMatches() {
   const statusLabel = (match: SportMatch) => match.live ? "● Live" : match.ended ? "Full time" : "Upcoming";
   return (
     <View>
-      <SectionHeader title="Popular matches" action="See all" onPress={() => router.push("/sports")} />
+      <SectionHeader title="Popular matches" festive="star" action="See all" onPress={() => router.push("/sports")} />
       {rows.map((row, rowIndex) => (
         <View key={rowIndex} style={{ flexDirection: "row", gap: 12, paddingHorizontal: 16, marginBottom: 12 }}>
           {row.map((match) => (
@@ -166,14 +166,14 @@ export default function HomeScreen() {
 
   return (
     <ScreenShell>
-      <AppHeader />
       <GarlandLights />
+      <AppHeader />
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 30 }} scrollEventThrottle={100} onScroll={(event) => setHeroVisible(event.nativeEvent.contentOffset.y < 320)}>
         <FestiveBanner />
         <HeroCarousel titles={heroTitles} visible={heroVisible && autoplay} onPress={(title) => openTitle({ id: title.id })} />
         {homeQuery.isLoading ? <><SkeletonRail /><SkeletonRail /></> : null}
         {homeQuery.isError ? <ErrorState title="Cinemax is temporarily unavailable" detail="Check your connection and try again." onRetry={() => void homeQuery.refetch()} /> : null}
-        {!kids ? <><SectionHeader title="Browse by genre" action="" />
+        {!kids ? <><SectionHeader title="Browse by genre" festive="holly" action="" />
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 14, paddingHorizontal: 16 }}>
           <View style={{ width: 78 }}><CategoryTile label="Action" icon="local-fire-department" onPress={() => openGenre("Action")} /></View>
           <View style={{ width: 78 }}><CategoryTile label="Comedy" icon="sentiment-very-satisfied" onPress={() => openGenre("Comedy")} /></View>
@@ -188,7 +188,7 @@ export default function HomeScreen() {
           <View style={{ width: 78 }}><CategoryTile label="Fantasy" icon="auto-awesome" onPress={() => openGenre("Fantasy")} /></View>
         </ScrollView></> : null}
         <ContinueWatching />
-        {newThisWeek.length ? <View><SectionHeader title="New this week" action="" /><PosterRail items={newThisWeek.map(titleToPoster)} onPress={openTitle} /></View> : null}
+        {newThisWeek.length ? <View><SectionHeader title="New this week" festive="gift" action="" /><PosterRail items={newThisWeek.map(titleToPoster)} onPress={openTitle} /></View> : null}
         {!kids ? <PopularMatches /> : null}
         {sections.map((section) => { const items = section.items.map(titleToPoster); return <View key={section.title} style={{ marginTop: 4 }}><SectionHeader title={section.title} action="See all" onPress={openMovies} /><PosterRail items={items} onPress={openTitle} /></View>; })}
         {!homeQuery.isLoading && !homeQuery.data && !homeQuery.isError ? <EmptyState title="No catalog yet" detail="Cinemax did not return any titles." /> : null}
