@@ -294,9 +294,29 @@ export function resolveStreamHeaders(
   return { url, headers, requestHeaders };
 }
 
-/** Live sports / Live TV headers: stream-host Referer/Origin by default. */
+/**
+ * Default Referer for a live stream URL, by CDN host. The match-centre
+ * signed playlists live on aisports.cc (provider BFF playPath) and that
+ * CDN answers 403 unless the Referer is the provider's own site
+ * (goalnivo.com) — verified live 2026-12-12 on Levante v Alaves: stream-
+ * host Referer 403 on playlist AND segments, goalnivo Referer 200.
+ * Stream-feed channels keep the stream-host Referer. A channel's own
+ * suffix headers still override either default.
+ */
+export function liveDefaultReferer(raw: string, streamHost: string = DEFAULT_STREAM_HOST): string {
+  const { url } = parseStreamHeaders(raw);
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    if (host === "aisports.cc" || host.endsWith(".aisports.cc") || host === "aoneroom.com" || host.endsWith(".aoneroom.com")) {
+      return "https://goalnivo.com/";
+    }
+  } catch { /* fall through to stream host */ }
+  return normalizeStreamHost(streamHost);
+}
+
+/** Live sports / Live TV headers: host-appropriate Referer/Origin. */
 export function liveStreamHeaders(raw: string, streamHost: string = DEFAULT_STREAM_HOST) {
-  return resolveStreamHeaders(raw, { referer: normalizeStreamHost(streamHost) });
+  return resolveStreamHeaders(raw, { referer: liveDefaultReferer(raw, streamHost) });
 }
 
 /**

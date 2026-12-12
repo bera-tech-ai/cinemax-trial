@@ -217,6 +217,14 @@ describe("channel header suffix parsing", () => {
     expect(requestHeaders["User-Agent"]).toContain("Chrome/139");
   });
 
+  it("aisports match-centre playlists default to the goalnivo Referer (403 otherwise)", () => {
+    const { requestHeaders } = liveStreamHeaders("https://live-en.aisports.cc/moviebox/1/playlist.m3u8?sign=x&t=1");
+    expect(requestHeaders.Referer).toBe("https://goalnivo.com/");
+    expect(requestHeaders.Origin).toBe("https://goalnivo.com");
+    const suffix = liveStreamHeaders("https://live-en.aisports.cc/a.m3u8|Referer=https://other.example/");
+    expect(suffix.requestHeaders.Referer).toBe("https://other.example/");
+  });
+
   it("channel referer overrides Referer and re-derives Origin; explicit origin wins", () => {
     const derived = liveStreamHeaders("https://cdn.example.com/a.m3u8|referer=https://sony.example/watch/");
     expect(derived.requestHeaders.Referer).toBe("https://sony.example/watch/");
