@@ -17,6 +17,7 @@ import {
   SkeletonRail,
   SectionHeader, ErrorState } from "@/components/cinemax";
 import { HeroCarousel } from "@/components/hero-carousel";
+import { FestiveBanner, GarlandLights } from "@/components/festive";
 import { titleToPoster } from "@/lib/moviebox";
 import { useMovieHome } from "@/lib/moviebox-client";
 import { trpc } from "@/lib/trpc";
@@ -166,7 +167,9 @@ export default function HomeScreen() {
   return (
     <ScreenShell>
       <AppHeader />
+      <GarlandLights />
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 30 }} scrollEventThrottle={100} onScroll={(event) => setHeroVisible(event.nativeEvent.contentOffset.y < 320)}>
+        <FestiveBanner />
         <HeroCarousel titles={heroTitles} visible={heroVisible && autoplay} onPress={(title) => openTitle({ id: title.id })} />
         {homeQuery.isLoading ? <><SkeletonRail /><SkeletonRail /></> : null}
         {homeQuery.isError ? <ErrorState title="Cinemax is temporarily unavailable" detail="Check your connection and try again." onRetry={() => void homeQuery.refetch()} /> : null}

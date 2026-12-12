@@ -7,6 +7,7 @@ import { ScaledText as Text } from "@/components/scaled-text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import Svg, { Path } from "react-native-svg";
 import { getActiveProfile, subscribeProfile, type Profile } from "@/lib/profiles";
+import { SantaHat } from "@/components/festive";
 
 export const CINEMAX = {
   bg: "#050505",
@@ -55,6 +56,7 @@ export function Wordmark({ compact = false, size }: { compact?: boolean; size?: 
   const crescent = fontSize * 1.18;
   return (
     <View style={{ flexDirection: "row", alignItems: "center" }}>
+      <SantaHat size={fontSize * 1.05} />
       <Svg width={crescent * 0.78} height={crescent} viewBox="0 0 78 100">
         <Path d="M74 8 A46 46 0 1 0 74 92 A37 37 0 1 1 74 8 Z" fill={CINEMAX.red} />
       </Svg>

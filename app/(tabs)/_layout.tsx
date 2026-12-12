@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { HapticTab } from "@/components/haptic-tab";
 import { CINEMAX } from "@/components/cinemax";
+import { useFestive } from "@/lib/festive";
 
 const tabs = {
   index: { title: "Home", icon: "home" },
@@ -17,6 +18,7 @@ const tabs = {
 
 export default function TabLayout() {
   const insets = useSafeAreaInsets();
+  const festive = useFestive();
   const bottomPadding = Platform.OS === "web" ? 10 : Math.max(insets.bottom, 8);
   return (
     <Tabs
@@ -32,7 +34,7 @@ export default function TabLayout() {
           paddingTop: 7,
           paddingBottom: bottomPadding,
           backgroundColor: "#0D0D0D",
-          borderTopColor: "#232323",
+          borderTopColor: festive.enabled ? "#1E3D27" : "#232323",
           borderTopWidth: 1,
         },
         tabBarIcon: ({ color, focused }) => {
