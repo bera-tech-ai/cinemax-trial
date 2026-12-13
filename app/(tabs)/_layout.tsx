@@ -1,18 +1,21 @@
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
 import { Tabs, useSegments } from "expo-router";
-import { Platform, View } from "react-native";
+import { useEffect, useState } from "react";
+import { Platform, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { HapticTab } from "@/components/haptic-tab";
 import { CINEMAX } from "@/components/cinemax";
 import { TabBarFestive } from "@/components/festive";
 import { useFestive } from "@/lib/festive";
+import { listDownloads } from "@/lib/downloads";
 
 const tabs = {
   index: { title: "Home", icon: "home" },
   drama: { title: "Drama", icon: "smart-display" },
   explore: { title: "Explore", icon: "explore" },
   live: { title: "Live", icon: "live-tv" },
+  downloads: { title: "Downloads", icon: "download" },
   library: { title: "Library", icon: "video-library" },
   more: { title: "Profile", icon: "account-circle" },
 } as const;
@@ -27,6 +30,15 @@ export default function TabLayout() {
   // never over the full-screen Drama feed. Pure overlay: tab bar height
   // and taps are unchanged, and it renders nothing when the theme is off.
   const onDrama = segments.includes("drama" as never);
+  // Downloads badge: visible count so users find offline content fast.
+  const [downloadCount, setDownloadCount] = useState(0);
+  useEffect(() => {
+    let active = true;
+    const refresh = () => { void listDownloads().then((items) => { if (active) setDownloadCount(items.length); }).catch(() => {}); };
+    refresh();
+    const timer = setInterval(refresh, 15000);
+    return () => { active = false; clearInterval(timer); };
+  }, [segments]);
   return (
     <View style={{ flex: 1 }}>
       <Tabs
@@ -49,7 +61,14 @@ export default function TabLayout() {
             const tab = tabs[route.name as keyof typeof tabs] ?? tabs.index;
             return (
               <>
-                <MaterialIcons name={tab.icon as keyof typeof MaterialIcons.glyphMap} size={focused ? 23 : 22} color={color} />
+                <View>
+                  <MaterialIcons name={tab.icon as keyof typeof MaterialIcons.glyphMap} size={focused ? 23 : 22} color={color} />
+                  {route.name === "downloads" && downloadCount > 0 ? (
+                    <View style={{ position: "absolute", top: -5, right: -10, minWidth: 16, height: 16, borderRadius: 8, backgroundColor: CINEMAX.red, alignItems: "center", justifyContent: "center", paddingHorizontal: 4 }}>
+                      <Text style={{ color: "#FFFFFF", fontSize: 9, fontWeight: "900" }}>{downloadCount > 99 ? "99+" : downloadCount}</Text>
+                    </View>
+                  ) : null}
+                </View>
                 {focused ? <View style={{ width: 4, height: 4, borderRadius: 2, backgroundColor: CINEMAX.red, marginTop: 2 }} /> : null}
               </>
             );
@@ -60,6 +79,7 @@ export default function TabLayout() {
         <Tabs.Screen name="drama" options={{ title: tabs.drama.title }} />
         <Tabs.Screen name="explore" options={{ title: tabs.explore.title }} />
         <Tabs.Screen name="live" options={{ title: tabs.live.title }} />
+        <Tabs.Screen name="downloads" options={{ title: tabs.downloads.title }} />
         <Tabs.Screen name="library" options={{ title: tabs.library.title }} />
         <Tabs.Screen name="more" options={{ title: tabs.more.title }} />
       </Tabs>

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { channelCategory, isPlayableChannel, playableChannels } from "../lib/live-channels";
+import { LIVE_CATALOGUE } from "../lib/live-catalogue";
 import type { LiveTvChannel } from "../shared/live";
 
 const hls = (id: string, name: string): LiveTvChannel => ({ id, name, url: `https://example.com/${id}/index.m3u8`, kind: "hls" });
@@ -37,5 +38,16 @@ describe("channelCategory", () => {
     expect(channelCategory({ id: "inooro-tv", name: "Inooro TV" })).toBe("General");
     expect(channelCategory({ id: "x", name: "Kids World" })).toBe("Kids");
     expect(channelCategory({ id: "y", name: "Family Faith" })).toBe("Family");
+  });
+});
+
+describe("LIVE_CATALOGUE", () => {
+  it("is Kenya-first, all in-app HLS, no YouTube", () => {
+    expect(LIVE_CATALOGUE.length).toBeGreaterThan(90);
+    expect(LIVE_CATALOGUE[0].category).toBe("Kenya");
+    expect(LIVE_CATALOGUE.some((c) => /youtube|youtu\.be/i.test(c.url))).toBe(false);
+    expect(playableChannels(LIVE_CATALOGUE)).toHaveLength(LIVE_CATALOGUE.length);
+    const cats = new Set(LIVE_CATALOGUE.map((c) => c.category));
+    for (const c of ["Kenya", "Africa", "News", "Sports", "Movies", "Music", "Kids", "Documentary", "Gospel", "Entertainment"]) expect(cats.has(c)).toBe(true);
   });
 });

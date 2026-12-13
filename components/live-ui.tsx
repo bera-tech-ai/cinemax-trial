@@ -4,27 +4,35 @@ import { Pressable, View } from "react-native";
 import { ScaledText as Text } from "@/components/scaled-text";
 
 import { CINEMAX, DESIGN, Icon, LiveBadge } from "@/components/cinemax";
+import { LIVE_CATALOGUE } from "@/lib/live-catalogue";
 import { liveChannels, playableChannels, type PlayableChannel } from "@/lib/live-channels";
 import { trpc } from "@/lib/trpc";
 
-/** Channels that actually answer right now. Embedded channels from an older
- *  server are filtered out, and dead playlists are hidden after probing. */
+/** Channels that actually answer right now. The bundled catalogue
+ *  (Kenya first) merges with any server channels; embedded/YouTube
+ *  channels are filtered out so Watch always plays in-app, and dead
+ *  playlists are hidden after probing. Confirmed channels appear
+ *  progressively, Kenya first. */
 export function useLiveChannels() {
   const query = trpc.liveTv.channels.useQuery(undefined, { staleTime: 10 * 60 * 1000, refetchInterval: 10 * 60 * 1000 });
   const [channels, setChannels] = useState<PlayableChannel[] | null>(null);
+  const [probing, setProbing] = useState(true);
   const raw = query.data?.channels;
   useEffect(() => {
-    if (!raw) return;
+    if (query.isLoading) return;
     let active = true;
     setChannels(null);
-    void liveChannels(raw).then((result) => { if (active) setChannels(result); });
+    setProbing(true);
+    void liveChannels([...LIVE_CATALOGUE, ...(raw ?? [])], (confirmed) => { if (active) setChannels(confirmed); })
+      .then((result) => { if (active) { setChannels(result); setProbing(false); } });
     return () => { active = false; };
-  }, [raw]);
+  }, [raw, query.isLoading]);
   return {
     channels: channels ?? [],
-    playableCount: playableChannels(raw).length,
-    isLoading: query.isLoading || (Boolean(raw) && channels === null),
-    isError: query.isError,
+    playableCount: playableChannels([...LIVE_CATALOGUE, ...(raw ?? [])]).length,
+    isLoading: channels === null,
+    isProbing: probing,
+    isError: false,
     refetch: query.refetch,
   };
 }

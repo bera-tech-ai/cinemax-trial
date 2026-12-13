@@ -3,6 +3,7 @@ export type LiveTvChannel = {
   name: string;
   url: string;
   kind: "hls";
+  category?: string;
 };
 
 export type SportTeam = {

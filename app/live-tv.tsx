@@ -17,7 +17,7 @@ export default function LiveTvScreen() {
     return () => { active = false; off(); };
   }, []);
 
-  const channels = live.channels.filter((channel) => !kids || channel.category === "Kids" || channel.category === "Family");
+  const channels = live.channels.filter((channel) => !kids || channel.category === "Kids" || channel.id === "akili-kids" || channel.id === "family-tv");
   const categories = ["All", ...new Set(channels.map((channel) => channel.category))];
   const shown = category === "All" ? channels : channels.filter((channel) => channel.category === category);
 
@@ -27,9 +27,9 @@ export default function LiveTvScreen() {
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 34 }}>
         <View style={{ marginHorizontal: DESIGN.edge, marginTop: 8, borderRadius: DESIGN.radiusHero, padding: 18, backgroundColor: CINEMAX.surface }}>
           <LiveBadge label="LIVE TV" />
-          <Text style={{ color: CINEMAX.white, fontSize: 24, fontWeight: "900", marginTop: 12 }}>Kenyan channels, live.</Text>
+          <Text style={{ color: CINEMAX.white, fontSize: 24, fontWeight: "900", marginTop: 12 }}>Live TV, Kenya first.</Text>
           <Text style={{ color: CINEMAX.muted, fontSize: 13, lineHeight: 19, marginTop: 5 }}>
-            {live.isLoading ? "Checking which channels are on air…" : `${channels.length} channel${channels.length === 1 ? "" : "s"} on air right now. Channels that stop answering are hidden automatically.`}
+            {live.isLoading ? "Checking which channels are on air…" : `${channels.length} channel${channels.length === 1 ? "" : "s"} on air right now${live.isProbing ? " — still checking more…" : ""}. Channels that stop answering are hidden automatically.`}
           </Text>
         </View>
 

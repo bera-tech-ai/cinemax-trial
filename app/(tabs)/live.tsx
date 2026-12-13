@@ -44,7 +44,7 @@ export default function LiveScreen() {
   }, [dayMatches.data]);
   const liveMatches = matches.filter((match) => match.live);
   const heroMatch = liveMatches.find((match) => match.hasLiveVideo) ?? liveMatches[0] ?? matches.find((match) => !match.ended);
-  const channels = live.channels.filter((channel) => !kids || channel.category === "Kids" || channel.category === "Family");
+  const channels = live.channels.filter((channel) => !kids || channel.category === "Kids" || channel.id === "akili-kids" || channel.id === "family-tv");
   const categories = ["All", ...new Set(channels.map((channel) => channel.category))];
   const shownChannels = category === "All" ? channels : channels.filter((channel) => channel.category === category);
   const heroChannel = channels[0];
