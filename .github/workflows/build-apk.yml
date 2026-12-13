@@ -83,7 +83,47 @@ jobs:
             *) tag="manual-v${version}" ;;
           esac
           echo "Publishing Cinemax ${version} as release ${tag} (branch ${branch})"
+          echo "RELEASE_VERSION=${version}" >> "$GITHUB_ENV"
+          echo "RELEASE_TAG=${tag}" >> "$GITHUB_ENV"
           gh release create "$tag" app-release.apk app-release-universal.apk \
             --title "Cinemax ${version}" \
             --notes "Cinemax ${version} Android build. app-release.apk is the smaller arm64 build for modern phones; app-release-universal.apk is the fallback for older devices. Not phone-verified yet." \
           || gh release upload "$tag" app-release.apk app-release-universal.apk --clobber
+
+      # Automatic update manifest: every release build points installed
+      # apps at the new APK, so the "Update available" popup fires with
+      # no manual manifest edit. Only version/title/url change; notes
+      # and sportsStreamHost are preserved. Pushes to main only, which
+      # does not retrigger this workflow (it runs on release/**).
+      - name: Update cinemax-update.json on main
+        if: startsWith(github.ref, 'refs/heads/release/')
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin main
+          git checkout -B main origin/main
+          RELEASE_VERSION="$RELEASE_VERSION" RELEASE_TAG="$RELEASE_TAG" python3 - <<'PY'
+          import collections, json, os
+          version = os.environ["RELEASE_VERSION"]
+          tag = os.environ["RELEASE_TAG"]
+          with open("cinemax-update.json") as f:
+              manifest = json.load(f, object_pairs_hook=collections.OrderedDict)
+          manifest["version"] = version
+          manifest["title"] = f"Cinemax {version}"
+          manifest["url"] = (
+              "https://github.com/bera-tech-ai/cinemax-trial/releases/download/"
+              f"{tag}/app-release.apk"
+          )
+          with open("cinemax-update.json", "w") as f:
+              json.dump(manifest, f, indent=2)
+              f.write("\n")
+          print(json.dumps(manifest, indent=2))
+          PY
+          if git diff --quiet -- cinemax-update.json; then
+            echo "Manifest already points at ${RELEASE_VERSION}; nothing to commit."
+            exit 0
+          fi
+          git add cinemax-update.json
+          git commit -m "Update manifest: Cinemax ${RELEASE_VERSION} (${RELEASE_TAG}) [auto]"
+          git pull --rebase origin main
+          git push origin main
