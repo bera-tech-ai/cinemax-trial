@@ -28,6 +28,7 @@ import { initFestiveTheme } from "@/lib/festive";
 import { IntroAnimation } from "@/components/intro-animation";
 import { dataSaverActive, getPrefs } from "@/lib/prefs";
 import { getActiveProfile } from "@/lib/profiles";
+import { processQuickDownloadQueue } from "@/lib/quick-download";
 
 const DEFAULT_WEB_INSETS: EdgeInsets = { top: 0, right: 0, bottom: 0, left: 0 };
 const DEFAULT_WEB_FRAME: Rect = { x: 0, y: 0, width: 0, height: 0 };
@@ -51,6 +52,8 @@ export default function RootLayout() {
     void getPrefs().then(() => dataSaverActive()).catch(() => undefined);
     initFestiveTheme();
     void getActiveProfile().catch(() => undefined);
+    // Resume any Quick Download episodes still preparing from last session.
+    void processQuickDownloadQueue();
     void configureNotifications();
     // OneSignal push (guest device registration, no account). Notification
     // taps carrying a cinemax:// deep link route into the app.

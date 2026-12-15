@@ -9,6 +9,7 @@ import { CINEMAX } from "@/components/cinemax";
 import { TabBarFestive } from "@/components/festive";
 import { useFestive } from "@/lib/festive";
 import { listDownloads } from "@/lib/downloads";
+import { pendingQuickDownloadCount, subscribeQuickDownloadQueue } from "@/lib/quick-download";
 
 const tabs = {
   index: { title: "Home", icon: "home" },
@@ -34,10 +35,11 @@ export default function TabLayout() {
   const [downloadCount, setDownloadCount] = useState(0);
   useEffect(() => {
     let active = true;
-    const refresh = () => { void listDownloads().then((items) => { if (active) setDownloadCount(items.length); }).catch(() => {}); };
+    const refresh = () => { void Promise.all([listDownloads(), pendingQuickDownloadCount()]).then(([items, pending]) => { if (active) setDownloadCount(items.length + pending); }).catch(() => {}); };
     refresh();
-    const timer = setInterval(refresh, 15000);
-    return () => { active = false; clearInterval(timer); };
+    const unsubscribe = subscribeQuickDownloadQueue(refresh);
+    const timer = setInterval(refresh, 5000);
+    return () => { active = false; unsubscribe(); clearInterval(timer); };
   }, [segments]);
   return (
     <View style={{ flex: 1 }}>

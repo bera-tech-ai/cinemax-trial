@@ -178,12 +178,19 @@ export async function listDownloads(): Promise<DownloadRecord[]> {
   }
 }
 
+// Parallel Quick Download starts upsert concurrently; serialize the
+// read-modify-write so one start cannot overwrite another's record.
+let upsertChain: Promise<void> = Promise.resolve();
 async function upsert(record: DownloadRecord): Promise<void> {
-  const records = await listDownloads();
-  const index = records.findIndex((item) => item.id === record.id);
-  if (index >= 0) records[index] = record;
-  else records.unshift(record);
-  await saveAll(records);
+  const run = upsertChain.then(async () => {
+    const records = await listDownloads();
+    const index = records.findIndex((item) => item.id === record.id);
+    if (index >= 0) records[index] = record;
+    else records.unshift(record);
+    await saveAll(records);
+  });
+  upsertChain = run.catch(() => undefined);
+  return run;
 }
 
 async function getRecord(id: string): Promise<DownloadRecord | undefined> {

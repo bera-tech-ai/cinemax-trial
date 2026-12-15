@@ -8,6 +8,7 @@ import { AppHeader, CINEMAX, EmptyState, Icon, ScreenShell, SkeletonRows } from 
 import { artworkChain } from "@/lib/artwork";
 import { isBackgroundDownloadSupported } from "@/modules/cinemax-background-download";
 import { listDownloads, pauseDownload, removeDownload, retryDownload, resumeDownload, saveDownloadToDevice, type DownloadRecord } from "@/lib/downloads";
+import { listPendingQuickDownloads, processQuickDownloadQueue } from "@/lib/quick-download";
 
 function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
@@ -69,6 +70,7 @@ export default function DownloadsScreen() {
   const [deviceStorage, setDeviceStorage] = useState<{ total: number; free: number } | null>(null);
   const [confirmDeleteKey, setConfirmDeleteKey] = useState<string | null>(null);
   const [filter, setFilter] = useState<"all" | "movies" | "series">("all");
+  const [pending, setPending] = useState<Awaited<ReturnType<typeof listPendingQuickDownloads>>>([]);
 
   const refresh = useCallback(() => {
     void listDownloads().then(setItems);
@@ -81,9 +83,9 @@ export default function DownloadsScreen() {
       if (refreshing) return;
       refreshing = true;
       if (showLoading) setLoading(true);
-      void listDownloads()
-        .then((next) => {
-          if (focused) setItems(next);
+      void Promise.all([listDownloads(), listPendingQuickDownloads()])
+        .then(([next, nextPending]) => {
+          if (focused) { setItems(next); setPending(nextPending); }
         })
         .finally(() => {
           refreshing = false;
@@ -92,6 +94,7 @@ export default function DownloadsScreen() {
     };
 
     load(true);
+    void processQuickDownloadQueue();
     const interval = setInterval(() => {
       if (AppState.currentState === "active") load();
     }, 1200);
@@ -317,7 +320,8 @@ export default function DownloadsScreen() {
         </View>
         {actionMessage ? <Text accessibilityLiveRegion="polite" style={{ color: CINEMAX.muted, fontSize: 12, marginTop: 10 }}>{actionMessage}</Text> : null}
         {loading ? <SkeletonRows count={3} /> : null}
-        {!loading && !items.length ? <EmptyState icon="download" title="No downloads yet" detail="Choose a movie or episode, select a quality, and save it here for offline viewing." /> : null}
+        {!loading && !items.length && !pending.length ? <EmptyState icon="download" title="No downloads yet" detail="Choose a movie or episode, select a quality, and save it here for offline viewing." /> : null}
+        {pending.length ? <><Text style={{ color: CINEMAX.muted, fontSize: 12, fontWeight: "900", letterSpacing: 0.8, marginTop: 24 }}>PREPARING</Text>{pending.map((entry) => (<View key={`${entry.jobId}-${entry.episode.number}`} style={{ marginTop: 10, padding: 12, borderRadius: 16, backgroundColor: CINEMAX.surface, flexDirection: "row", gap: 12 }}><Image source={{ uri: artworkChain(480, entry.cover)[0] ?? entry.cover }} style={{ width: 104, height: 59, borderRadius: 8, backgroundColor: CINEMAX.surfaceRaised }} resizeMode="cover" /><View style={{ flex: 1, justifyContent: "center" }}><Text style={{ color: CINEMAX.white, fontSize: 15, fontWeight: "800" }} numberOfLines={1}>{entry.episode.title || `Episode ${entry.episode.number}`}</Text><Text style={{ color: CINEMAX.muted, fontSize: 12, marginTop: 4 }}>{entry.title} · S{String(entry.season).padStart(2, "0")}E{String(entry.episode.number).padStart(2, "0")} · Preparing download…</Text></View></View>))}</> : null}
         {groups.length ? <Text style={{ color: CINEMAX.muted, fontSize: 12, fontWeight: "900", letterSpacing: 0.8, marginTop: 24 }}>{filter === "series" ? "SERIES" : filter === "movies" ? "MOVIES" : "DOWNLOADED"}</Text> : null}
         {groups.filter((group) => filter === "all" || (filter === "series" ? group.series : !group.series)).map(renderGroup)}
       </ScrollView>
