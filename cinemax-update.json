@@ -1,11 +1,11 @@
 {
   "notes": [
-    "Downloads tab now in the bottom bar \u2014 no more digging.",
+    "Quick Download starts immediately and keeps going in the background \u2014 progress in Downloads.",
     "Live TV: 102 channels, Kenya first, all playing in-app.",
     "Live player Fit/Fill/Stretch wide screen and pause fixes."
   ],
   "sportsStreamHost": "https://hsueuekaiwhhe.shop/",
-  "title": "Cinemax 1.3.26",
-  "url": "https://github.com/bera-tech-ai/cinemax-trial/releases/download/ui-v32/app-release.apk",
-  "version": "1.3.26"
+  "title": "Cinemax 1.3.27",
+  "url": "https://github.com/bera-tech-ai/cinemax-trial/releases/download/ui-v33/app-release.apk",
+  "version": "1.3.27"
 }
