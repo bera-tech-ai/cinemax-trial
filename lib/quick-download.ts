@@ -1,7 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import { isDownloadableStream, startEpisodeDownload } from "@/lib/downloads";
-import { fetchMoviePlayback } from "@/lib/moviebox-client";
+import { fetchDownloadPlayback } from "@/lib/moviebox-client";
 
 // Persistent Quick Download queue. Selecting episodes only enqueues a job
 // here (saved to AsyncStorage first), so leaving the Details page, switching
@@ -138,7 +138,7 @@ export function processQuickDownloadQueue(): Promise<void> {
         nextIndex += 1;
         let done = false;
         try {
-          const playback = await fetchMoviePlayback({
+          const playback = await fetchDownloadPlayback({
             subjectId: job.subjectId,
             detailPath: job.detailPath,
             season: job.season,

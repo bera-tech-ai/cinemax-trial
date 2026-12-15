@@ -5,7 +5,7 @@ import { ScaledText as Text } from "@/components/scaled-text";
 
 import { AppHeader, CINEMAX, EmptyState, Icon, ScreenShell, SkeletonRows } from "@/components/cinemax";
 import { isDownloadableStream, startEpisodeDownload } from "@/lib/downloads";
-import { fetchMoviePlayback } from "@/lib/moviebox-client";
+import { fetchDownloadPlayback } from "@/lib/moviebox-client";
 import type { ShortEpisode } from "@shared/moviebox";
 import { trpc } from "@/lib/trpc";
 
@@ -20,7 +20,7 @@ function ShortDownloadPanel({ shortTitle, cover, episode, onClose }: { shortTitl
       let quality = "Original";
       let subtitles: { language: string; code: string; url: string }[] = [];
       if (!url || !isDownloadableStream({ url })) {
-        const playback = await fetchMoviePlayback({ subjectId: episode.subjectId, detailPath: "", season: episode.season, episode: episode.number });
+        const playback = await fetchDownloadPlayback({ subjectId: episode.subjectId, detailPath: "", season: episode.season, episode: episode.number });
         const stream = playback.streams.filter((item) => isDownloadableStream(item)).sort((a, b) => b.resolution - a.resolution)[0];
         if (!stream) { setStatus("This episode is playback-only (no MP4 file to save)."); return; }
         url = stream.url;

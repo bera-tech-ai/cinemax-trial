@@ -463,6 +463,7 @@ internal object PausableDownloadEngine {
     var refreshReason = "The download link expired and could not be refreshed"
     var refreshAttempts = 0
     var stalledRetries = 0
+    var throttleRetries = 0
     var lastProgressBytes = -1L
     while (true) {
       if (cancelRequests.remove(id)) return Outcome.Cancelled
@@ -505,6 +506,20 @@ internal object PausableDownloadEngine {
                 retriedFresh = true
                 return@use null
               }
+            }
+            response.code == 426 || response.code == 429 -> {
+              // CDN throttling / signature rejection (426 seen on every
+              // episode when the URL was signed for a server IP). Back off
+              // and retry the same URL first; if it persists, refresh.
+              throttleRetries += 1
+              if (throttleRetries <= 3) {
+                Thread.sleep(5_000L * throttleRetries)
+                retryRequested = true
+              } else {
+                refreshReason = "The download server kept rejecting the link (HTTP ${response.code})"
+                refreshRequested = true
+              }
+              return@use null
             }
             response.code == 403 || response.code == 410 -> {
               // Signed CDN links expire mid-download. Ask the Cinemax

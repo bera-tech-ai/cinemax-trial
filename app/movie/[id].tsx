@@ -11,7 +11,7 @@ import { titleToPoster } from "@/lib/moviebox";
 import { isFavorite, toggleFavorite } from "@/lib/library";
 import { shareTitle, shareTitleWhatsApp } from "@/lib/share";
 import type { MovieDetail } from "@shared/moviebox";
-import { useMovieDetail, useMoviePlayback } from "@/lib/moviebox-client";
+import { fetchDownloadPlayback, useMovieDetail, useMoviePlayback } from "@/lib/moviebox-client";
 import { enqueueQuickDownload } from "@/lib/quick-download";
 
 function qualityLabel(stream: { label: string; resolution: number; size: number }): string {
@@ -37,7 +37,12 @@ function DownloadPanel({ detail, season, episode, onClose }: { detail: MovieDeta
     if (!selectedStream) return;
     setStatus("Preparing download…");
     try {
-      const record = await startEpisodeDownload({ subjectId: detail.id, detailPath: detail.detailPath, title: detail.title, seriesTitle: season > 0 ? detail.title : undefined, episodeTitle: season > 0 ? episodeName : undefined, cover: detail.cover, quality: selectedStream.label, season, episode, url: selectedStream.url, subtitles: includeExtras ? playback.data?.subtitles ?? [] : [], includeExtras, onProgress: (percent) => setStatus(`Downloading ${percent}%`) });
+      // Resolve the download URL phone-direct: provider CDN signatures are
+      // bound to the resolving IP, server-signed URLs get HTTP 426.
+      const fresh = await fetchDownloadPlayback({ subjectId: detail.id, detailPath: detail.detailPath, season, episode }).catch(() => playback.data);
+      const freshStreams = fresh?.streams.filter((stream) => isDownloadableStream(stream)) ?? [];
+      const stream = freshStreams.find((item) => item.resolution === selectedStream.resolution) ?? freshStreams[0] ?? selectedStream;
+      const record = await startEpisodeDownload({ subjectId: detail.id, detailPath: detail.detailPath, title: detail.title, seriesTitle: season > 0 ? detail.title : undefined, episodeTitle: season > 0 ? episodeName : undefined, cover: detail.cover, quality: stream.label, season, episode, url: stream.url, subtitles: includeExtras ? fresh?.subtitles ?? playback.data?.subtitles ?? [] : [], includeExtras, onProgress: (percent) => setStatus(`Downloading ${percent}%`) });
       if (record.status === "completed") setStatus(includeExtras && playback.data?.subtitles.length ? "Saved with subtitles" : "Download complete");
       else if (record.status === "downloading") setStatus("Downloading in background — check Downloads");
       else if (record.status === "queued") setStatus("Queued in episode order — check Downloads");

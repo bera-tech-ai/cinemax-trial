@@ -10,6 +10,7 @@ import { orderSubtitlesEnglishFirst, type SubtitleTrackMeta } from "@/lib/subtit
 import { getApiBaseUrl } from "@/constants/oauth";
 import { notifyDownloadComplete, requestNotificationPermission } from "@/lib/notifications";
 import { getSettings } from "@/lib/library";
+import { fetchDownloadPlayback } from "@/lib/moviebox-client";
 import { cancelBackgroundDownload, clearBackgroundDownloadRecordMapping, getBackgroundDownloadIdForRecord, getBackgroundDownloadStatus, isBackgroundDownloadSupported, pauseBackgroundDownload, resumeBackgroundDownload, setBackgroundDownloadNotificationsEnabled, startBackgroundDownload } from "@/modules/cinemax-background-download";
 
 const STORAGE_KEY = "cinemax.downloads.v2";
@@ -383,8 +384,50 @@ export async function resumeDownload(id: string, onProgress?: (percent: number) 
 export async function retryDownload(id: string, onProgress?: (percent: number) => void): Promise<DownloadRecord> {
   const record = await getRecord(id);
   if (!record) throw new Error("Download not found.");
-  // A failed request can often be resumed from its partial file; if the provider rejected the old URL,
-  // the detail screen's fresh playback resolver creates a new record with a current signed URL.
+  // Re-resolve the stream phone-direct before retrying: the stored URL may
+  // carry a CDN signature bound to a server IP, which the CDN rejects on
+  // the phone with HTTP 426 — resuming it would fail identically forever.
+  try {
+    const playback = await fetchDownloadPlayback({
+      subjectId: record.subjectId,
+      detailPath: record.detailPath,
+      season: record.season,
+      episode: record.episode,
+    });
+    const streams = playback.streams.filter((stream) => isDownloadableStream(stream));
+    const stream =
+      streams.find((item) => item.label === record.quality) ?? streams[0];
+    if (stream && stream.url !== record.url) {
+      if (record.nativeDownloadId) {
+        await cancelBackgroundDownload(record.nativeDownloadId).catch(() => undefined);
+      }
+      for (const recordId of [record.id, ...(record.nativeSubtitleRecordIds ?? [])]) {
+        await clearBackgroundDownloadRecordMapping(recordId).catch(() => undefined);
+      }
+      const refreshed: DownloadRecord = {
+        ...record,
+        url: stream.url,
+        quality: stream.label || record.quality,
+        status: "queued",
+        percent: 0,
+        downloadedBytes: undefined,
+        totalBytes: undefined,
+        nativeDownloadId: undefined,
+        nativeSubtitleDownloadIds: undefined,
+        nativeSubtitleRecordIds: undefined,
+        localUri: undefined,
+        partUri: undefined,
+        error: undefined,
+        updatedAt: now(),
+      };
+      await upsert(refreshed);
+      const nativeResult = await runNativeRecord(refreshed);
+      if (nativeResult) return nativeResult;
+      return resumeDownload(refreshed.id, onProgress);
+    }
+  } catch {
+    // Fresh resolution failed; fall through to a plain resume attempt.
+  }
   return resumeDownload(id, onProgress);
 }
 

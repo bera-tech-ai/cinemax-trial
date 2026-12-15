@@ -121,6 +121,30 @@ export function fetchMoviePlayback(input: { subjectId: string; detailPath: strin
   ]);
 }
 
+/**
+ * Download playback resolution: phone-direct FIRST. The provider signs CDN
+ * URLs for the resolving IP; a URL signed for the server's datacenter IP is
+ * rejected by the CDN on the phone (HTTP 426 on every episode in the Vercel
+ * test build, whose server IP differs from Manus). Resolving on the phone
+ * signs the URL for the phone's own IP. Server is the fallback.
+ */
+export function fetchDownloadPlayback(input: { subjectId: string; detailPath: string; season: number; episode: number }): Promise<MoviePlayback> {
+  const timeout = new Promise<never>((_, reject) => {
+    setTimeout(() => reject(new Error("Preparing took too long — the provider is slow right now. Please try again.")), 35_000);
+  });
+  return Promise.race([
+    (async () => {
+      try {
+        return await direct.playback(input.subjectId, input.detailPath, input.season, input.episode);
+      } catch (directError) {
+        if (!getApiBaseUrl()) throw brandError(directError);
+        return server().moviebox.playback.query(input);
+      }
+    })(),
+    timeout,
+  ]);
+}
+
 export function fetchMovieSearch(input: { keyword: string; page: number; perPage: number }): Promise<MovieTitle[]> {
   return withFallback(
     () => direct.search(input.keyword, input.page, input.perPage),
