@@ -1,7 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { CURRENT_APP_VERSION } from "./app-version";
 
-export const UPDATE_MANIFEST_URL = "https://raw.githubusercontent.com/bera-tech-ai/cinemax-trial/main/cinemax-update.json";
+export const UPDATE_MANIFEST_URL = "https://raw.githubusercontent.com/bera-tech-ai/cinemax-trial/test/vercel-apk/cinemax-update-test-disabled.json";
 export type UpdateManifest = { version: string; title?: string; notes?: string[]; url: string; sportsStreamHost?: string };
 const SEEN_KEY = "cinemax:update-seen-version";
 

@@ -6,7 +6,7 @@ import type { ExpoConfig } from "expo/config";
 // e.g., "my-app" created at 2024-01-15 10:30:45 -> "space.manus.my.app.t20240115103045"
 // Bundle ID can only contain letters, numbers, and dots
 // Android requires each dot-separated segment to start with a letter
-const rawBundleId = "space.manus.cinemax.t118354901771230";
+const rawBundleId = "space.manus.cinemax.test";
 const bundleId =
   rawBundleId
     .replace(/[-_]/g, ".") // Replace hyphens/underscores with dots
@@ -28,8 +28,8 @@ const schemeFromBundleId = `manus${timestamp}`;
 
 const env = {
   // App branding - update these values directly (do not use env vars)
-  appName: "Cinemax",
-  appSlug: "cinemax",
+  appName: "Cinemax Test",
+  appSlug: "cinemax-test",
   // S3 URL of the app logo - set this to the URL returned by generate_image when creating custom logo
   // Leave empty to use the default icon from assets/images/icon.png
   logoUrl: "https://files.manuscdn.com/user_upload_by_module/session_file/310519664037734381/rXAlQfEIDOwOhQIT.png",
@@ -56,7 +56,7 @@ const publicRuntime = {
     process.env.VITE_APP_ID ??
     process.env.EXPO_PUBLIC_APP_ID ??
     "",
-  apiBaseUrl: process.env.EXPO_PUBLIC_API_BASE_URL ?? "https://cinemax-tria-jmbmav4k.manus.space",
+  apiBaseUrl: process.env.EXPO_PUBLIC_API_BASE_URL ?? "https://cinemax-server-test-beras-projects-f0c4bce3.vercel.app",
 };
 
 const config: ExpoConfig = {
@@ -90,7 +90,7 @@ const config: ExpoConfig = {
     predictiveBackGestureEnabled: false,
     package: env.androidPackage,
     // Firebase (FCM) client config for OneSignal push delivery.
-    googleServicesFile: "./google-services.json",
+    // googleServicesFile removed in test build: package differs from production Firebase client
     versionCode: 31,
     permissions: ["POST_NOTIFICATIONS", "android.permission.DOWNLOAD_WITHOUT_NOTIFICATION", "WAKE_LOCK", "FOREGROUND_SERVICE", "FOREGROUND_SERVICE_MEDIA_PLAYBACK", "FOREGROUND_SERVICE_DATA_SYNC", "REQUEST_INSTALL_PACKAGES"],
     intentFilters: [
@@ -110,8 +110,8 @@ const config: ExpoConfig = {
         // cinemax://movie/<subjectId> from the Save landing pages.
         action: "VIEW",
         data: [
-          { scheme: "cinemax", host: "drama" },
-          { scheme: "cinemax", host: "movie" },
+          { scheme: "cinemax-test", host: "drama" },
+          { scheme: "cinemax-test", host: "movie" },
         ],
         category: ["BROWSABLE", "DEFAULT"],
       },

@@ -31,7 +31,7 @@ jobs:
 
       - name: Generate Android project
         env:
-          EXPO_PUBLIC_API_BASE_URL: "https://cinemax-tria-jmbmav4k.manus.space"
+          EXPO_PUBLIC_API_BASE_URL: "https://cinemax-server-test-beras-projects-f0c4bce3.vercel.app"
         run: npx expo prebuild --platform android --no-install --clean
 
       - name: Build arm64 release APK (primary download)
@@ -80,13 +80,13 @@ jobs:
           version="$(grep -o 'version: "[^"]*"' app.config.ts | head -1 | cut -d'"' -f2)"
           case "$branch" in
             release/*) tag="${branch#release/}" ;;
-            *) tag="manual-v${version}" ;;
+            *) tag="vercel-test" ;;
           esac
           echo "Publishing Cinemax ${version} as release ${tag} (branch ${branch})"
           echo "RELEASE_VERSION=${version}" >> "$GITHUB_ENV"
           echo "RELEASE_TAG=${tag}" >> "$GITHUB_ENV"
           gh release create "$tag" app-release.apk app-release-universal.apk \
-            --title "Cinemax ${version}" \
+            --title "Cinemax Test (Vercel) ${version}" \
             --notes "Cinemax ${version} Android build. app-release.apk is the smaller arm64 build for modern phones; app-release-universal.apk is the fallback for older devices. Not phone-verified yet." \
           || gh release upload "$tag" app-release.apk app-release-universal.apk --clobber
 
