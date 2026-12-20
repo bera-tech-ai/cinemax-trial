@@ -56,7 +56,7 @@ const publicRuntime = {
     process.env.VITE_APP_ID ??
     process.env.EXPO_PUBLIC_APP_ID ??
     "",
-  apiBaseUrl: process.env.EXPO_PUBLIC_API_BASE_URL ?? "https://cinemax-server-test-beras-projects-f0c4bce3.vercel.app",
+  apiBaseUrl: "https://cinemax-server-test-beras-projects-f0c4bce3.vercel.app", // Vercel production (Manus expired 2026-12-20)
 };
 
 const config: ExpoConfig = {
