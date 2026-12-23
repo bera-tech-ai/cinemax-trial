@@ -43,6 +43,14 @@ export default function SportsScreen() {
   const dayMatches = trpc.sports.dayMatches.useQuery(dayRange, { staleTime: 60_000 });
   const leagues = trpc.sports.leagues.useQuery(undefined, { staleTime: 10 * 60 * 1000 });
   const newsQuery = trpc.news.list.useQuery(undefined, { staleTime: 5 * 60 * 1000, enabled: tab === "news" });
+  // Added: Football from Bera API (existing sports below unchanged)
+  const todayDate = useMemo(() => new Date().toISOString().slice(0, 10), []);
+  const football = trpc.sports.footballToday.useQuery({ date: todayDate }, { staleTime: 60_000, refetchInterval: 60_000 });
+  const [footballPick, setFootballPick] = useState<{ id: string; home: string; away: string } | null>(null);
+  const footballStreams = trpc.sports.footballStreams.useQuery(
+    { id: footballPick?.id ?? "", home: footballPick?.home ?? "", away: footballPick?.away ?? "" },
+    { enabled: Boolean(footballPick) },
+  );
   const allGroups = dayMatches.data ?? [];
   const leagueNames = useMemo(() => ["All", ...allGroups.map((group) => group.league)], [allGroups]);
   const groups = leagueFilter === "All" ? allGroups : allGroups.filter((group) => group.league === leagueFilter);
@@ -123,6 +131,43 @@ export default function SportsScreen() {
               </View>
               <Pressable onPress={() => setDayOffset((value) => Math.min(7, value + 1))} hitSlop={10} style={{ width: 34, height: 34, borderRadius: 16, backgroundColor: CINEMAX.surface, alignItems: "center", justifyContent: "center" }}><Icon name="chevron-right" size={20} color={CINEMAX.white} /></Pressable>
             </View>
+            {/* Added: Football today via Bera API, chronological, Country \u2022 League */}
+            {(football.data ?? []).length ? (
+              <>
+                <SectionHeader title="Football today" action="" />
+                {(football.data ?? []).slice(0, 30).map((m) => (
+                  <Pressable key={`fb-${m.id}`} onPress={() => setFootballPick({ id: m.id, home: m.home, away: m.away })} style={({ pressed }) => [{ marginHorizontal: 16, marginBottom: 10, padding: 13, borderRadius: 16, backgroundColor: CINEMAX.surface, borderWidth: m.live ? 1 : 0, borderColor: CINEMAX.red }, pressed && { opacity: 0.72 }]}>
+                    <Text style={{ color: CINEMAX.muted, fontSize: 10, fontWeight: "800", letterSpacing: 0.6 }}>{[m.country, m.league].filter(Boolean).join(" \u2022 ").toUpperCase()}</Text>
+                    <View style={{ flexDirection: "row", alignItems: "center", marginTop: 7 }}>
+                      <Text style={{ color: m.live ? CINEMAX.red : CINEMAX.white, fontSize: 12, fontWeight: "900", width: 54 }}>{m.live ? "\u25cf LIVE" : m.ended ? "FT" : m.startTime ? new Date(m.startTime).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false }) : "TBA"}</Text>
+                      <View style={{ flex: 1 }}>
+                        <Text style={{ color: CINEMAX.white, fontSize: 13, fontWeight: "700" }} numberOfLines={1}>{m.home}</Text>
+                        <Text style={{ color: CINEMAX.white, fontSize: 13, fontWeight: "700", marginTop: 5 }} numberOfLines={1}>{m.away}</Text>
+                      </View>
+                      <View>
+                        <Text style={{ color: CINEMAX.white, fontSize: 13, fontWeight: "900" }}>{m.live || m.ended ? m.homeScore || "0" : "\u2013"}</Text>
+                        <Text style={{ color: CINEMAX.white, fontSize: 13, fontWeight: "900", marginTop: 5 }}>{m.live || m.ended ? m.awayScore || "0" : "\u2013"}</Text>
+                      </View>
+                    </View>
+                    {footballPick?.id === m.id ? (
+                      footballStreams.isLoading ? <Text style={{ color: CINEMAX.muted, fontSize: 11, marginTop: 9 }}>Checking streams\u2026</Text>
+                      : (footballStreams.data ?? []).length ? (
+                        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 10 }}>
+                          {(footballStreams.data ?? []).map((stream, i) => (
+                            <Chip key={i} label={stream.name || `Stream ${i + 1}`} onPress={() => openStream(stream.url, `${m.home} v ${m.away}`)} />
+                          ))}
+                        </View>
+                      ) : (
+                        <Pressable onPress={() => router.push("/live-tv")} style={{ marginTop: 10, padding: 10, borderRadius: 12, backgroundColor: CINEMAX.surfaceRaised }}>
+                          <Text style={{ color: CINEMAX.white, fontSize: 12, fontWeight: "800" }}>No live feed for this match</Text>
+                          <Text style={{ color: CINEMAX.muted, fontSize: 11, marginTop: 3 }}>Live TV \u2014 not this match. Tap to open Live TV.</Text>
+                        </Pressable>
+                      )
+                    ) : null}
+                  </Pressable>
+                ))}
+              </>
+            ) : null}
             {dayMatches.isError ? <ErrorState title="Matches unavailable" detail="Check your connection and try again." onRetry={() => void dayMatches.refetch()} /> : null}
             {dayMatches.isLoading ? <View style={{ paddingHorizontal: 16, gap: 10 }}>{[0,1,2].map((i) => <View key={i} style={{ height: 86, borderRadius: 16, backgroundColor: CINEMAX.surface }} />)}</View> : null}
             {groups.length ? groups.map((group) => (

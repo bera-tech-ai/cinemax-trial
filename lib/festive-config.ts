@@ -3,7 +3,7 @@
  * so it stays unit-testable.
  *
  * Contract with the admin panel:
- *   GET https://cinemax-admin-gamma.vercel.app/api/app/config
+ *   GET https://admin.beratech.loc.cc/api/app/config
  *   -> { ..., "festiveTheme": { "enabled": true, "intensity": "medium" } }
  *   intensity: "light" | "medium" | "full"
  *
@@ -21,7 +21,7 @@ export type FestiveTheme = {
 
 export const FESTIVE_OFF: FestiveTheme = { enabled: false, intensity: "medium" };
 
-export const FESTIVE_CONFIG_URL = "https://cinemax-admin-gamma.vercel.app/api/app/config";
+export const FESTIVE_CONFIG_URL = "https://admin.beratech.loc.cc/api/app/config";
 
 /** Snowflake particle budget per intensity — capped for low-end phones. */
 export const SNOWFLAKE_COUNT: Record<FestiveIntensity, number> = {

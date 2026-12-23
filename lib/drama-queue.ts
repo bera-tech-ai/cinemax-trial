@@ -24,7 +24,7 @@ export type DramaQueueItem = {
   directVideoUrl: string;
 };
 
-export const DRAMA_SHARE_BASE = "https://cinemax-save.vercel.app";
+export const DRAMA_SHARE_BASE = "https://cinemax.beratech.loc.cc";
 
 export function extractDramaCatalogue(home?: MovieHome | null): DramaSeries[] {
   if (!home) return [];
