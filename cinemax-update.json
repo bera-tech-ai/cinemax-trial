@@ -1,7 +1,7 @@
 {
-  "notes": ["Cinemax is back — moved to a faster server.", "Live TV channels and Football added.", "Downloads and streaming restored."],
+  "notes": ["Football and Sports menu now at the top.", "Live TV channels and Football.", "Downloads and streaming restored."],
   "sportsStreamHost": "https://hsueuekaiwhhe.shop/",
-  "title": "Cinemax 1.3.29",
-  "url": "https://github.com/bera-tech-ai/cinemax-trial/releases/download/v1.3.29/app-release.apk",
-  "version": "1.3.29"
+  "title": "Cinemax 1.3.30",
+  "url": "https://github.com/bera-tech-ai/cinemax-trial/releases/download/v1.3.30/app-release.apk",
+  "version": "1.3.30"
 }
