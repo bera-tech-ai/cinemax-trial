@@ -104,7 +104,7 @@ export default function SportsScreen() {
   return (
     <ScreenShell>
       <AppHeader title="Football & Sports" showBack action="search" />
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 30 }}>
+      <ScrollView showsVerticalScrollIndicator={false} stickyHeaderIndices={[0]} contentContainerStyle={{ paddingBottom: 30 }}>
         <View style={{ flexDirection: "row", marginHorizontal: 16, marginTop: 10, padding: 4, borderRadius: 16, backgroundColor: CINEMAX.surfaceRaised }}>
           {tabs.map((item) => (
             <Pressable key={item.key} onPress={() => setTab(item.key)} style={{ flex: 1, paddingVertical: 9, borderRadius: 14, alignItems: "center", backgroundColor: tab === item.key ? "#FFFFFF" : "transparent" }}>
@@ -115,22 +115,6 @@ export default function SportsScreen() {
 
         {tab === "matches" ? (
           <>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: 16, paddingTop: 14 }}>
-              {leagueNames.map((name) => (
-                <Chip key={name} label={name} active={leagueFilter === name} onPress={() => setLeagueFilter(name)} />
-              ))}
-              {(leagues.data ?? []).filter((league) => league.id && league.id !== "0").slice(0, 4).map((league) => (
-                <Chip key={`table-${league.id}`} label={`${league.name} table`} onPress={() => openStandings(league.id, league.name)} />
-              ))}
-            </ScrollView>
-            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 14, marginTop: 14 }}>
-              <Pressable onPress={() => setDayOffset((value) => Math.max(-7, value - 1))} hitSlop={10} style={{ width: 34, height: 34, borderRadius: 16, backgroundColor: CINEMAX.surface, alignItems: "center", justifyContent: "center" }}><Icon name="chevron-left" size={20} color={CINEMAX.white} /></Pressable>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 7, paddingHorizontal: 16, paddingVertical: 9, borderRadius: 16, backgroundColor: "#FFFFFF" }}>
-                <Icon name="calendar-month" size={16} color="#111111" />
-                <Text style={{ color: "#000000", fontSize: 12, fontWeight: "900" }}>{dayLabel(dayOffset)}</Text>
-              </View>
-              <Pressable onPress={() => setDayOffset((value) => Math.min(7, value + 1))} hitSlop={10} style={{ width: 34, height: 34, borderRadius: 16, backgroundColor: CINEMAX.surface, alignItems: "center", justifyContent: "center" }}><Icon name="chevron-right" size={20} color={CINEMAX.white} /></Pressable>
-            </View>
             {/* Added: Football today via Bera API, chronological, Country \u2022 League */}
             {(football.data ?? []).length ? (
               <>
@@ -168,6 +152,22 @@ export default function SportsScreen() {
                 ))}
               </>
             ) : null}
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: 16, paddingTop: 14 }}>
+              {leagueNames.map((name) => (
+                <Chip key={name} label={name} active={leagueFilter === name} onPress={() => setLeagueFilter(name)} />
+              ))}
+              {(leagues.data ?? []).filter((league) => league.id && league.id !== "0").slice(0, 4).map((league) => (
+                <Chip key={`table-${league.id}`} label={`${league.name} table`} onPress={() => openStandings(league.id, league.name)} />
+              ))}
+            </ScrollView>
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 14, marginTop: 14 }}>
+              <Pressable onPress={() => setDayOffset((value) => Math.max(-7, value - 1))} hitSlop={10} style={{ width: 34, height: 34, borderRadius: 16, backgroundColor: CINEMAX.surface, alignItems: "center", justifyContent: "center" }}><Icon name="chevron-left" size={20} color={CINEMAX.white} /></Pressable>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 7, paddingHorizontal: 16, paddingVertical: 9, borderRadius: 16, backgroundColor: "#FFFFFF" }}>
+                <Icon name="calendar-month" size={16} color="#111111" />
+                <Text style={{ color: "#000000", fontSize: 12, fontWeight: "900" }}>{dayLabel(dayOffset)}</Text>
+              </View>
+              <Pressable onPress={() => setDayOffset((value) => Math.min(7, value + 1))} hitSlop={10} style={{ width: 34, height: 34, borderRadius: 16, backgroundColor: CINEMAX.surface, alignItems: "center", justifyContent: "center" }}><Icon name="chevron-right" size={20} color={CINEMAX.white} /></Pressable>
+            </View>
             {dayMatches.isError ? <ErrorState title="Matches unavailable" detail="Check your connection and try again." onRetry={() => void dayMatches.refetch()} /> : null}
             {dayMatches.isLoading ? <View style={{ paddingHorizontal: 16, gap: 10 }}>{[0,1,2].map((i) => <View key={i} style={{ height: 86, borderRadius: 16, backgroundColor: CINEMAX.surface }} />)}</View> : null}
             {groups.length ? groups.map((group) => (
