@@ -1,6 +1,6 @@
 import { Linking, Share } from "react-native";
 
-export const SHARE_BASE = "https://cinemax-save.vercel.app";
+export const SHARE_BASE = "https://cinemax.beratech.loc.cc";
 export function titleShareUrl(id: string): string {
   return `${SHARE_BASE}/title/${encodeURIComponent(id)}`;
 }

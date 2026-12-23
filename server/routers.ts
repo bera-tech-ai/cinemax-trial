@@ -12,6 +12,7 @@ import * as music from "./music";
 import * as novels from "./novels";
 import * as news from "./news";
 import * as update from "./update";
+import * as beraApi from "./bera-api";
 import { z } from "zod";
 
 export const appRouter = router({
@@ -68,6 +69,13 @@ export const appRouter = router({
   }),
   liveTv: router({
     channels: publicProcedure.query(() => liveTv.liveTv()),
+    featured: publicProcedure.query(() => beraApi.tvFeatured()),
+    catalogue: publicProcedure
+      .input(z.object({ q: z.string().default(""), country: z.string().default(""), category: z.string().default(""), page: z.number().int().min(1).default(1) }).optional())
+      .query(({ input }) => beraApi.tvChannels(input ?? {})),
+    countries: publicProcedure.query(() => beraApi.tvCountries()),
+    categories: publicProcedure.query(() => beraApi.tvCategories()),
+    stream: publicProcedure.input(z.object({ id: z.string().min(1) })).query(({ input }) => beraApi.tvStream(input.id)),
   }),
   sports: router({
     home: publicProcedure.query(() => sports.sportsHome()),
@@ -98,6 +106,9 @@ export const appRouter = router({
     matchFlow: publicProcedure
       .input(z.object({ matchId: z.string().min(1), lastSort: z.string().default("") }))
       .query(({ input }) => sports.matchFlow(input.matchId, input.lastSort)),
+    footballToday: publicProcedure.input(z.object({ date: z.string().min(10) })).query(({ input }) => beraApi.footballToday(input.date)),
+    footballLive: publicProcedure.query(() => beraApi.footballLive()),
+    footballStreams: publicProcedure.input(z.object({ id: z.string().min(1), home: z.string().default(""), away: z.string().default("") })).query(({ input }) => beraApi.footballStreams(input.id, input.home, input.away)),
     standings: publicProcedure
       .input(z.object({ leagueId: z.string().min(1) }))
       .query(({ input }) => sports.leagueStandings(input.leagueId)),
