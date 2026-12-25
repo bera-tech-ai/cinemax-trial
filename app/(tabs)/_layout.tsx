@@ -16,6 +16,7 @@ const tabs = {
   drama: { title: "Drama", icon: "smart-display" },
   explore: { title: "Explore", icon: "explore" },
   live: { title: "Live", icon: "live-tv" },
+  novels: { title: "Novels", icon: "auto-stories" },
   downloads: { title: "Downloads", icon: "download" },
   library: { title: "Library", icon: "video-library" },
   more: { title: "Profile", icon: "account-circle" },
@@ -81,6 +82,7 @@ export default function TabLayout() {
         <Tabs.Screen name="drama" options={{ title: tabs.drama.title }} />
         <Tabs.Screen name="explore" options={{ title: tabs.explore.title }} />
         <Tabs.Screen name="live" options={{ title: tabs.live.title }} />
+        <Tabs.Screen name="novels" options={{ title: tabs.novels.title }} />
         <Tabs.Screen name="downloads" options={{ title: tabs.downloads.title }} />
         <Tabs.Screen name="library" options={{ title: tabs.library.title }} />
         <Tabs.Screen name="more" options={{ title: tabs.more.title }} />

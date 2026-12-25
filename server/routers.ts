@@ -119,7 +119,7 @@ export const appRouter = router({
   novels: router({
     search: publicProcedure.input(z.object({ keyword: z.string().default("werewolf") }).optional()).query(({ input }) => novels.search(input?.keyword)),
     chapters: publicProcedure.input(z.object({ novelId: z.string().min(1) })).query(({ input }) => novels.chapters(input.novelId)),
-    chapter: publicProcedure.input(z.object({ fileUrl: z.string().url() })).query(({ input }) => novels.chapterContent(input.fileUrl)),
+    chapter: publicProcedure.input(z.object({ novelId: z.string().min(1).optional(), chapterId: z.string().min(1).optional(), fileUrl: z.string().url().optional() })).query(({ input }) => input.novelId && input.chapterId ? novels.chapterText(input.novelId, input.chapterId) : novels.chapterContent(input.fileUrl ?? "")),
     recommendations: publicProcedure.input(z.object({ novelId: z.string().min(1) })).query(({ input }) => novels.recommendations(input.novelId)),
   }),
   news: router({
