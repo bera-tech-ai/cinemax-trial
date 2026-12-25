@@ -27,7 +27,7 @@ async function apiKey(): Promise<string> {
   return cachedKey;
 }
 
-async function beraGet(path: string): Promise<Record<string, unknown>> {
+export async function beraGet(path: string): Promise<Record<string, unknown>> {
   const key = await apiKey();
   if (!key) throw new Error("Bera API key not configured on server");
   const res = await fetch(`${API_BASE}${path}`, {
