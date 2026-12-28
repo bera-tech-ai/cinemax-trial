@@ -7,7 +7,8 @@ import { useVideoPlayer, VideoView } from "expo-video";
 import { AppHeader, Chip, CINEMAX, DESIGN, EmptyState, ErrorState, Icon, LiveBadge, ScreenShell, SectionHeader, SkeletonRows } from "@/components/cinemax";
 import { ChannelTile, channelInitials, useLiveChannels } from "@/components/live-ui";
 import { getActiveProfile, subscribeProfile } from "@/lib/profiles";
-import { trpc } from "@/lib/trpc";
+import { useQuery } from "@tanstack/react-query";
+import { tvCatalogue, tvCategories, tvCountries, tvFeatured, tvStream } from "@/lib/bera-client";
 
 type CatalogueChannel = { id: string; name: string; logo: string; country: string; category: string; streamUrl: string };
 
@@ -36,17 +37,11 @@ export default function LiveTvScreen() {
   const [tvCategory, setTvCategory] = useState("");
   const [playing, setPlaying] = useState<CatalogueChannel | null>(null);
   const [playingUrl, setPlayingUrl] = useState("");
-  const featured = trpc.liveTv.featured.useQuery(undefined, { staleTime: 10 * 60 * 1000 });
-  const countries = trpc.liveTv.countries.useQuery(undefined, { staleTime: 60 * 60 * 1000 });
-  const categoriesQuery = trpc.liveTv.categories.useQuery(undefined, { staleTime: 60 * 60 * 1000 });
-  const catalogue = trpc.liveTv.catalogue.useQuery(
-    { q: submitted, country: submitted ? "" : country, category: tvCategory, page: 1 },
-    { staleTime: 5 * 60 * 1000 },
-  );
-  const streamQuery = trpc.liveTv.stream.useQuery(
-    { id: playing?.id ?? "" },
-    { enabled: Boolean(playing && !playing.streamUrl) },
-  );
+  const featured = useQuery({ queryKey: ["tv-featured"], queryFn: tvFeatured, staleTime: 10 * 60 * 1000 });
+  const countries = useQuery({ queryKey: ["tv-countries"], queryFn: tvCountries, staleTime: 60 * 60 * 1000 });
+  const categoriesQuery = useQuery({ queryKey: ["tv-categories"], queryFn: tvCategories, staleTime: 60 * 60 * 1000 });
+  const catalogue = useQuery({ queryKey: ["tv-catalogue", submitted, country, tvCategory], queryFn: () => tvCatalogue({ q: submitted, country: submitted ? "" : country, category: tvCategory, page: 1 }), staleTime: 5 * 60 * 1000 });
+  const streamQuery = useQuery({ queryKey: ["tv-stream", playing?.id], queryFn: () => tvStream(playing!.id), enabled: Boolean(playing && !playing.streamUrl) });
   useEffect(() => { if (streamQuery.data?.url) setPlayingUrl(streamQuery.data.url); }, [streamQuery.data]);
   const playChannel = (channel: CatalogueChannel) => { setPlaying(channel); setPlayingUrl(channel.streamUrl || ""); };
   const catalogueChannels = (catalogue.data ?? []) as CatalogueChannel[];

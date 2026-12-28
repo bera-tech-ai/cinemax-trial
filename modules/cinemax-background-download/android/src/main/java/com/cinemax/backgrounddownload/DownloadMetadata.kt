@@ -16,6 +16,9 @@ internal object DownloadMetadata {
   fun reasonKey(id: Long): String = "engine-reason-$id"
   fun headersKey(id: Long): String = "engine-headers-$id"
   fun refreshKey(id: Long): String = "engine-refresh-$id"
+  fun kindKey(id: Long): String = "engine-kind-$id"
+  fun segIndexKey(id: Long): String = "engine-seg-index-$id"
+  fun segCountKey(id: Long): String = "engine-seg-count-$id"
 
   fun recordIdKey(recordId: String): String = "native-id-$recordId"
   fun completionUrlKey(id: Long): String = "completion-url-$id"

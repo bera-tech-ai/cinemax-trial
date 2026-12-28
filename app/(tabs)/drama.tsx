@@ -98,9 +98,9 @@ function EpisodePageBase({ item, height, active, near, focused, liked, saved, on
   const source = streamUrl
     ? {
         uri: streamUrl,
-        headers: Platform.OS === "web" ? undefined : { Referer: PLAYER_REFERER, Origin: PLAYER_REFERER.replace(/\/$/, ""), "User-Agent": PLAYER_USER_AGENT },
+        headers: Platform.OS === "web" ? undefined : (/cinemax\.beratech\.loc\.cc|seg\.beratech\.loc\.cc/.test(streamUrl) ? { "User-Agent": "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36" } : { Referer: PLAYER_REFERER, Origin: PLAYER_REFERER.replace(/\/$/, ""), "User-Agent": PLAYER_USER_AGENT }),
         contentType: contentTypeFor(streamUrl),
-        useCaching: Platform.OS !== "web",
+        useCaching: false,
         metadata: { title: `${item.series.title} · Ep ${item.episode}`, artist: "Cinemax" },
       }
     : null;

@@ -7,7 +7,8 @@ import { Image as ExpoImage } from "expo-image";
 import { AppHeader, Chip, CINEMAX, EmptyState, Icon, ScreenShell, SectionHeader , SkeletonRows, ErrorState } from "@/components/cinemax";
 import type { SportClip, SportEvent, SportMatch } from "@shared/live";
 import type { NewsArticle } from "@shared/content";
-import { trpc } from "@/lib/trpc";
+import { useQuery } from "@tanstack/react-query";
+import { footballGroups, footballStreams as fetchFootballStreams, footballTodayList } from "@/lib/bera-client";
 import { useStreamEvents } from "@/lib/sport-channels";
 
 type Tab = "matches" | "highlights" | "replays" | "news";
@@ -29,7 +30,7 @@ export default function SportsScreen() {
   const [tab, setTab] = useState<Tab>("matches");
   const [dayOffset, setDayOffset] = useState(0);
   const [leagueFilter, setLeagueFilter] = useState("All");
-  const query = trpc.sports.home.useQuery(undefined, { staleTime: 60_000, refetchInterval: 60_000 });
+  const query = { data: undefined as { events: SportEvent[]; highlights: SportClip[]; replays: SportClip[] } | undefined, isLoading: false, isError: false, refetch: () => {} };
   const data = query.data;
   // Stream events come from the phone first; server copy is the fallback.
   const streamEvents = useStreamEvents();
@@ -40,17 +41,14 @@ export default function SportsScreen() {
     start.setDate(start.getDate() + dayOffset);
     return { startTime: start.getTime(), endTime: start.getTime() + 86_400_000 };
   }, [dayOffset]);
-  const dayMatches = trpc.sports.dayMatches.useQuery(dayRange, { staleTime: 60_000 });
-  const leagues = trpc.sports.leagues.useQuery(undefined, { staleTime: 10 * 60 * 1000 });
-  const newsQuery = trpc.news.list.useQuery(undefined, { staleTime: 5 * 60 * 1000, enabled: tab === "news" });
+  const dayMatches = useQuery({ queryKey: ["football-groups", dayOffset], queryFn: () => footballGroups(new Date(dayRange.startTime).toISOString().slice(0, 10)), staleTime: 60_000 });
+  const leagues = { data: [] as { id: string; name: string }[] };
+  const newsQuery = { data: [] as NewsArticle[], isLoading: false, isError: false, refetch: () => {} };
   // Added: Football from Bera API (existing sports below unchanged)
   const todayDate = useMemo(() => new Date().toISOString().slice(0, 10), []);
-  const football = trpc.sports.footballToday.useQuery({ date: todayDate }, { staleTime: 60_000, refetchInterval: 60_000 });
+  const football = useQuery({ queryKey: ["football-today", todayDate], queryFn: () => footballTodayList(todayDate), staleTime: 60_000, refetchInterval: 60_000 });
   const [footballPick, setFootballPick] = useState<{ id: string; home: string; away: string } | null>(null);
-  const footballStreams = trpc.sports.footballStreams.useQuery(
-    { id: footballPick?.id ?? "", home: footballPick?.home ?? "", away: footballPick?.away ?? "" },
-    { enabled: Boolean(footballPick) },
-  );
+  const footballStreams = useQuery({ queryKey: ["football-streams", footballPick?.id], queryFn: () => fetchFootballStreams(footballPick!.id, footballPick!.home, footballPick!.away), enabled: Boolean(footballPick) });
   const allGroups = dayMatches.data ?? [];
   const leagueNames = useMemo(() => ["All", ...allGroups.map((group) => group.league)], [allGroups]);
   const groups = leagueFilter === "All" ? allGroups : allGroups.filter((group) => group.league === leagueFilter);

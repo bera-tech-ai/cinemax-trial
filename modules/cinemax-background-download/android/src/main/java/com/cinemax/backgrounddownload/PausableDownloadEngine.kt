@@ -94,6 +94,7 @@ internal object PausableDownloadEngine {
     val title = options["title"]?.toString()?.trim().orEmpty().ifEmpty { "Cinemax download" }
     val completionUrl = options["completionUrl"]?.toString()?.trim().orEmpty()
     val refreshJson = options["refreshJson"]?.toString()?.trim().orEmpty()
+    val kind = options["kind"]?.toString()?.trim().orEmpty()
     val notificationsEnabled = options["notificationsEnabled"] as? Boolean ?: false
 
     val headers = JSONObject()
@@ -123,6 +124,7 @@ internal object PausableDownloadEngine {
       .putString(DownloadMetadata.titleKey(id), title)
       .putString(DownloadMetadata.headersKey(id), headers.toString())
       .putBoolean(DownloadMetadata.notificationKey(id), notificationsEnabled)
+      .putString(DownloadMetadata.kindKey(id), kind)
       .remove(DownloadMetadata.reasonKey(id))
     if (recordId.isNotEmpty()) edit.putLong(DownloadMetadata.recordIdKey(recordId), id)
     if (completionUrl.isNotEmpty()) edit.putString(DownloadMetadata.completionUrlKey(id), completionUrl)
@@ -320,6 +322,9 @@ internal object PausableDownloadEngine {
       .remove(DownloadMetadata.reasonKey(id))
       .remove(DownloadMetadata.headersKey(id))
       .remove(DownloadMetadata.refreshKey(id))
+      .remove(DownloadMetadata.kindKey(id))
+      .remove(DownloadMetadata.segIndexKey(id))
+      .remove(DownloadMetadata.segCountKey(id))
       .remove(DownloadMetadata.notificationKey(id))
       .remove(DownloadMetadata.completionUrlKey(id))
     edit.commit()
@@ -453,6 +458,7 @@ internal object PausableDownloadEngine {
 
   private fun transfer(context: Context, id: Long, title: String, onProgress: (Long, Long) -> Unit): Outcome {
     val preferences = preferences(context)
+    if (preferences.getString(DownloadMetadata.kindKey(id), "") == "hls") return transferHls(context, id, onProgress)
     if ((preferences.getString(DownloadMetadata.urlKey(id), "") ?: "").isEmpty()) return Outcome.Failed("Missing download URL")
     val file = fileFor(context, id) ?: return Outcome.Failed("Missing download filename")
     val headersJson = runCatching { JSONObject(preferences.getString(DownloadMetadata.headersKey(id), "{}")) }.getOrElse { JSONObject() }
@@ -723,5 +729,98 @@ internal object PausableDownloadEngine {
       builder.setContentIntent(pending)
     }
     NotificationManagerCompat.from(context).notify((id % 100000).toInt() + 2000, builder.build())
+  }
+
+  /** HLS download: fetch playlist, append segments in order to one .ts file.
+   *  Resume from persisted segment index; signed segment URLs expire ~30min,
+   *  so on 403/410 re-fetch the playlist (same URL re-mints) and continue. */
+  private fun transferHls(context: Context, id: Long, onProgress: (Long, Long) -> Unit): Outcome {
+    val preferences = preferences(context)
+    val playlistUrl = preferences.getString(DownloadMetadata.urlKey(id), "") ?: ""
+    if (playlistUrl.isEmpty()) return Outcome.Failed("Missing download URL")
+    val file = fileFor(context, id) ?: return Outcome.Failed("Missing download filename")
+    val headersJson = runCatching { JSONObject(preferences.getString(DownloadMetadata.headersKey(id), "{}")) }.getOrElse { JSONObject() }
+    fun request(url: String): Request {
+      val b = Request.Builder().url(url)
+      val keys = headersJson.keys()
+      while (keys.hasNext()) { val k = keys.next(); b.header(k, headersJson.optString(k, "")) }
+      return b.build()
+    }
+    var segments: List<String> = emptyList()
+    var playlistFetchedAt = 0L
+    fun fetchPlaylist(): Boolean {
+      val call = client.newCall(request(playlistUrl)); activeCalls[id] = call
+      return try {
+        call.execute().use { resp ->
+          if (!resp.isSuccessful) return false
+          val text = resp.body?.string() ?: return false
+          if (!text.startsWith("#EXTM3U")) return false
+          val base = playlistUrl
+          val urls = mutableListOf<String>()
+          for (line in text.lineSequence()) {
+            val t = line.trim()
+            if (t.startsWith("#EXT-X-MAP:")) {
+              val uri = Regex("URI=\"([^\"]+)\"").find(t)?.groupValues?.get(1)
+              if (uri != null) urls.add(java.net.URI(base).resolve(uri).toString())
+            } else if (t.isNotEmpty() && !t.startsWith("#")) {
+              urls.add(java.net.URI(base).resolve(t).toString())
+            }
+          }
+          if (urls.isEmpty()) return false
+          segments = urls; playlistFetchedAt = System.currentTimeMillis()
+          preferences.edit().putInt(DownloadMetadata.segCountKey(id), urls.size).commit()
+          true
+        }
+      } catch (_: Exception) { false }
+    }
+    if (!fetchPlaylist()) return Outcome.Failed("Could not load download playlist")
+    var index = preferences.getInt(DownloadMetadata.segIndexKey(id), 0)
+    if (index > segments.size) index = 0
+    if (index == 0 && file.exists()) file.delete()
+    val output = FileOutputStream(file, true)
+    try {
+      while (index < segments.size) {
+        if (cancelRequests.contains(id)) return Outcome.Cancelled
+        if (pauseRequests.contains(id)) return Outcome.Paused
+        var attempt = 0
+        var written = false
+        while (!written) {
+          attempt += 1
+          val call = client.newCall(request(segments[index])); activeCalls[id] = call
+          try {
+            call.execute().use { resp ->
+              when {
+                resp.isSuccessful -> {
+                  val bytes = resp.body?.bytes() ?: ByteArray(0)
+                  if (bytes.size < 100) throw java.io.IOException("tiny segment")
+                  output.write(bytes); output.flush(); written = true
+                }
+                resp.code == 403 || resp.code == 410 -> {
+                  if (attempt > 2 || !fetchPlaylist()) return Outcome.Failed("Download link expired (HTTP ${resp.code})")
+                }
+                else -> {
+                  if (attempt >= 3) return Outcome.Failed("HTTP ${resp.code}")
+                  Thread.sleep(2000L * attempt)
+                }
+              }
+            }
+          } catch (e: Exception) {
+            if (cancelRequests.contains(id)) return Outcome.Cancelled
+            if (pauseRequests.contains(id)) return Outcome.Paused
+            if (attempt >= 3) return Outcome.Failed(e.message ?: "Segment download failed")
+            Thread.sleep(2000L * attempt)
+          }
+        }
+        index += 1
+        preferences.edit().putInt(DownloadMetadata.segIndexKey(id), index).commit()
+        val totalEst = if (index > 0) file.length() * segments.size / index else 0L
+        if (totalEst > 0) preferences.edit().putLong(DownloadMetadata.totalKey(id), totalEst).commit()
+        onProgress(file.length(), totalEst)
+        if (System.currentTimeMillis() - playlistFetchedAt > 25 * 60_000L && index < segments.size) fetchPlaylist()
+      }
+    } finally { output.flush(); output.close() }
+    if (file.length() <= 0L) return Outcome.Failed("Download produced no data")
+    preferences.edit().putLong(DownloadMetadata.totalKey(id), file.length()).commit()
+    return Outcome.Completed
   }
 }

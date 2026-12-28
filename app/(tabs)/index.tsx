@@ -20,7 +20,8 @@ import { HeroCarousel } from "@/components/hero-carousel";
 import { FestiveBanner, GarlandLights } from "@/components/festive";
 import { titleToPoster } from "@/lib/moviebox";
 import { useMovieHome } from "@/lib/moviebox-client";
-import { trpc } from "@/lib/trpc";
+import { useQuery } from "@tanstack/react-query";
+import { footballGroups } from "@/lib/bera-client";
 import { listHistory, type HistoryItem } from "@/lib/library";
 import { getActiveProfile, kidsSafeSection, subscribeProfile, type Profile } from "@/lib/profiles";
 import { getPrefs } from "@/lib/prefs";
@@ -35,7 +36,7 @@ function PopularMatches() {
     start.setHours(0, 0, 0, 0);
     return { startTime: start.getTime(), endTime: start.getTime() + 2 * 24 * 60 * 60 * 1000 };
   }, []);
-  const query = trpc.sports.dayMatches.useQuery(range, { staleTime: 60_000 });
+  const query = useQuery({ queryKey: ["football-groups"], queryFn: () => footballGroups(), staleTime: 60_000 });
   const matches = useMemo(() => {
     const all = (query.data ?? []).flatMap((group) => group.matches);
     return [...all].sort((a, b) => Number(b.live) - Number(a.live) || a.startTime - b.startTime).slice(0, 6);

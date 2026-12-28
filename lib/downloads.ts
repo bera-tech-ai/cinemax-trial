@@ -88,7 +88,12 @@ function isAdaptiveUrl(url: string): boolean {
 }
 
 export function isDownloadableStream(stream: { url: string; format?: string }): boolean {
-  return !isAdaptiveUrl(stream.url) && !/^(hls|dash)$/i.test(stream.format ?? "");
+  // HLS downloads via native segment-merge engine; DASH still playback-only.
+  if (/^dash$/i.test(stream.format ?? "") || stream.url.split("?",1)[0].toLowerCase().endsWith(".mpd")) return false;
+  return true;
+}
+export function isHlsStream(stream: { url: string; format?: string }): boolean {
+  return /^hls$/i.test(stream.format ?? "") || isAdaptiveUrl(stream.url) || stream.url.includes("/api/movies/hls") || stream.url.includes("%2Fapi%2Fmovies%2Fhls");
 }
 
 function subtitleExtension(url: string): string {
@@ -319,10 +324,11 @@ async function runNativeRecord(record: DownloadRecord, subtitleUrls: string[] = 
   const baseName = `${safeName(record.title)}${episodeLabel(record.season, record.episode)}-${safeName(record.quality)}`;
   const started = await startBackgroundDownload({
     url: request.url,
-    filename: `${baseName.replace(/\s+/g, "_")}.mp4`,
+    filename: `${baseName.replace(/\s+/g, "_")}.${isHlsStream({ url: record.url }) ? "ts" : "mp4"}`,
+    kind: isHlsStream({ url: record.url }) ? "hls" : undefined,
     title: record.title,
     description: record.season > 0 ? `Downloading S${record.season}E${record.episode} for offline viewing` : "Downloading for offline viewing",
-    headers: { ...MEDIA_HEADERS, ...request.headers },
+    headers: isHlsStream({ url: record.url }) ? { Accept: "*/*", "User-Agent": "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36" } : { ...MEDIA_HEADERS, ...request.headers },
     completionUrl: Linking.createURL("downloads"),
     recordId: record.id,
     notificationsEnabled: settings.notifications,
@@ -435,7 +441,7 @@ export async function startEpisodeDownload(input: { subjectId: string; detailPat
   if (!FileSystem.documentDirectory || !input.url) throw new Error("A local download path or playable stream is unavailable.");
   const prefs = await getPrefs().catch(() => null);
   if (prefs?.wifiOnlyDownloads && !(await isWifi())) throw new Error("Wi-Fi only downloads is on. Connect to Wi-Fi or turn it off in Settings.");
-  if (!isDownloadableStream({ url: input.url })) throw new Error("Choose an MP4 quality for offline download. HLS and DASH streams are playback-only.");
+  if (!isDownloadableStream({ url: input.url })) throw new Error("Choose a quality for offline download.");
 
   // English first (the player's streaming default), capped at 8 tracks;
   // track metadata stays aligned with subtitleUrls for offline selection.

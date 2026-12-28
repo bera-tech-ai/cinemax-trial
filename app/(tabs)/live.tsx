@@ -7,7 +7,8 @@ import { Image as ExpoImage } from "expo-image";
 import { AppHeader, Chip, CINEMAX, DESIGN, EmptyState, ErrorState, Icon, ListRow, LiveBadge, PrimaryButton, ScreenShell, SectionHeader, SkeletonRows } from "@/components/cinemax";
 import { ChannelTile, useLiveChannels } from "@/components/live-ui";
 import { getActiveProfile, subscribeProfile } from "@/lib/profiles";
-import { trpc } from "@/lib/trpc";
+import { useQuery } from "@tanstack/react-query";
+import { footballGroups } from "@/lib/bera-client";
 import type { SportMatch } from "@shared/live";
 
 function kickoff(match: SportMatch): string {
@@ -32,10 +33,10 @@ export default function LiveScreen() {
     start.setHours(0, 0, 0, 0);
     return { startTime: start.getTime(), endTime: start.getTime() + 86_400_000 };
   }, []);
-  const dayMatches = trpc.sports.dayMatches.useQuery(range, { staleTime: 60_000, refetchInterval: 60_000, enabled: !kids });
-  const sportsHome = trpc.sports.home.useQuery(undefined, { staleTime: 60_000, refetchInterval: 60_000, enabled: !kids });
-  const news = trpc.news.list.useQuery(undefined, { staleTime: 5 * 60 * 1000, enabled: !kids });
-  const music = trpc.music.search.useQuery({ keyword: "Afrobeats", page: 1 }, { staleTime: 5 * 60 * 1000, enabled: !kids });
+  const dayMatches = useQuery({ queryKey: ["football-groups"], queryFn: () => footballGroups(), staleTime: 60_000, refetchInterval: 60_000, enabled: !kids });
+  const sportsHome = { data: undefined as { events: unknown[] } | undefined };
+  const news = { data: [] as unknown[] };
+  const music = { data: [] as unknown[] };
   const live = useLiveChannels();
 
   const matches = useMemo(() => {
@@ -48,7 +49,7 @@ export default function LiveScreen() {
   const categories = ["All", ...new Set(channels.map((channel) => channel.category))];
   const shownChannels = category === "All" ? channels : channels.filter((channel) => channel.category === category);
   const heroChannel = channels[0];
-  const loading = live.isLoading || (!kids && dayMatches.isLoading);
+  const loading = live.isLoading && !live.channels.length;
   const failed = live.isError && (kids || dayMatches.isError);
 
   const openMatch = (match: SportMatch) => router.push({ pathname: "/match/[id]", params: { id: match.id, leagueId: match.leagueId, league: match.league } });

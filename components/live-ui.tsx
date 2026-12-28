@@ -6,7 +6,8 @@ import { ScaledText as Text } from "@/components/scaled-text";
 import { CINEMAX, DESIGN, Icon, LiveBadge } from "@/components/cinemax";
 import { LIVE_CATALOGUE } from "@/lib/live-catalogue";
 import { liveChannels, playableChannels, type PlayableChannel } from "@/lib/live-channels";
-import { trpc } from "@/lib/trpc";
+import { useQuery } from "@tanstack/react-query";
+import { liveTvChannels } from "@/lib/bera-client";
 
 /** Channels that actually answer right now. The bundled catalogue
  *  (Kenya first) merges with any server channels; embedded/YouTube
@@ -14,7 +15,7 @@ import { trpc } from "@/lib/trpc";
  *  playlists are hidden after probing. Confirmed channels appear
  *  progressively, Kenya first. */
 export function useLiveChannels() {
-  const query = trpc.liveTv.channels.useQuery(undefined, { staleTime: 10 * 60 * 1000, refetchInterval: 10 * 60 * 1000 });
+  const query = useQuery({ queryKey: ["live-tv"], queryFn: liveTvChannels, staleTime: 10 * 60 * 1000, refetchInterval: 10 * 60 * 1000 });
   const [channels, setChannels] = useState<PlayableChannel[] | null>(null);
   const [probing, setProbing] = useState(true);
   const raw = query.data?.channels;

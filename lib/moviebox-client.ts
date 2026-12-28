@@ -106,11 +106,26 @@ export function useMoviePlayback(input: { subjectId: string; detailPath: string;
 }
 
 const CINEMAX_WEB = "https://cinemax.beratech.loc.cc";
-async function webJson(path:string){const r=await fetch(`${CINEMAX_WEB}/api/bera?path=${encodeURIComponent(path)}`);if(!r.ok)throw new Error('Cinemax web '+r.status);const j=await r.json();if(j&&j.success===false)throw new Error(j.message||j.error||'failed');return j;}
+async function webJson(path:string){const r=await fetch(`${CINEMAX_WEB}/api/bera?path=${encodeURIComponent(path)}`,{headers:{Accept:'application/json','User-Agent':'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36'}});if(!r.ok)throw new Error('Cinemax web '+r.status);const j=await r.json();if(j&&j.success===false)throw new Error(j.message||j.error||'failed');return j;}
 function toTitle(x:any):MovieTitle{return{id:String(x.id||x.subjectId||''),title:x.title||'',cover:x.cover||x.poster||'',backdrop:x.backdrop||x.cover||'',year:String(x.year||''),rating:String(x.rating||x.score||''),description:x.description||'',genre:x.genre||(x.genres||[]).join(', '),isSeries:x.type==='tv'||x.subjectType===2||!!x.isSeries,hasResource:true};}
 async function webSearch(keyword:string,page:number,perPage:number){const j=await webJson(`/api/movies/search?q=${encodeURIComponent(keyword)}&page=${page}&perPage=${perPage}`);const arr=j.results||j.items||j.data||[];return arr.map(toTitle).filter((t:MovieTitle)=>t.id&&t.title);}
 async function webHome(){const j=await webJson('/api/movies/home');const rows=j.rows||j.sections||[];return{hero:(j.hero||rows[0]?.items||[]).map(toTitle),sections:rows.map((s:any)=>({title:s.title||'',comingSoon:false,items:(s.items||[]).map(toTitle)}))};}
-async function webDetail(subjectId:string){const j=await webJson(`/api/movies/detail?subjectId=${encodeURIComponent(subjectId)}`);const s=j.subject||j.detail||j;const seasons=(s.seasons||[]).map((x:any)=>({season:x.season||x.se||1,maxEpisode:x.maxEpisode||x.episodes||x.maxEp||0}));return{...toTitle(s),detailPath:s.detailPath||'',duration:s.duration||'',contentRating:s.contentRating||'',country:s.country||'',trailerUrl:s.trailerUrl||'',genres:s.genres||[],cast:s.cast||[],seasons,episodes:s.episodes||{},related:(s.related||[]).map(toTitle)};}
+const PLACEHOLDER=/macdn\.aoneroom\.com\/other\//i;
+async function webDetail(subjectId:string):Promise<MovieDetail>{
+  const j=await webJson(`/api/movies/detail?subjectId=${encodeURIComponent(subjectId)}`);
+  const s=j.subject||j.detail||j; const r=j.result||{}; const rs=r.subject||{};
+  const seasonRows=r.resource?.seasons||s.seasons||[];
+  const seasons=seasonRows.map((x:any,i:number)=>({season:Number(x.season||x.se||i+1),maxEpisode:Number(x.maxEpisode||x.maxEp||x.episodes||0)})).filter((x:any)=>x.maxEpisode>0);
+  const trailerRaw=rs.trailer?.videoAddress?.url||s.trailerUrl||'';
+  const cast=(r.stars||rs.staffList||s.cast||[]).map((x:any)=>({staffId:String(x.staffId||x.id||''),name:x.name||'',character:x.character||'',avatar:typeof x.avatar==='string'?x.avatar:(x.avatar?.url||x.avatarUrl||''),detailPath:x.detailPath||'',staffType:Number(x.staffType||0)})).filter((x:any)=>x.staffId&&x.name);
+  const base:MovieDetail={...toTitle({...rs,...s}),detailPath:s.detailPath||rs.detailPath||'',duration:String(s.duration||rs.duration||''),contentRating:s.contentRating||'',country:rs.countryName||s.country||'',trailerUrl:PLACEHOLDER.test(trailerRaw)?'':trailerRaw,genres:String(rs.genre||s.genre||'').split(',').map((x:string)=>x.trim()).filter(Boolean),cast,seasons,episodes:{},related:[]};
+  // Phone-direct detail (Kenya IP) carries real trailer/cast/episode metadata
+  // the server-side Bera detail loses to the placeholder trap. Merge best-effort.
+  try{
+    const d=await Promise.race([direct.detail(subjectId),new Promise<never>((_,rej)=>setTimeout(()=>rej(new Error('timeout')),9000))]);
+    return {...base,backdrop:d.backdrop||base.backdrop,trailerUrl:(d.trailerUrl&&!PLACEHOLDER.test(d.trailerUrl))?d.trailerUrl:base.trailerUrl,cast:d.cast?.length?d.cast:base.cast,seasons:d.seasons?.length?d.seasons:base.seasons,episodes:d.episodes||{},related:d.related||[],duration:d.duration||base.duration,country:d.country||base.country,detailPath:d.detailPath||base.detailPath};
+  }catch{return base;}
+}
 
 
 /**
@@ -119,18 +134,19 @@ async function webDetail(subjectId:string){const j=await webJson(`/api/movies/de
  * Notice" placeholder MP4, so direct/server playback must not be primary.
  * Playlist is validated (#EXTM3U + seg host) before it is offered.
  */
-async function beraHlsPlayback(input: { subjectId: string; season: number; episode: number }): Promise<MoviePlayback> {
-  const qualities = [360, 480, 720];
+async function beraHlsPlayback(input: { subjectId: string; season: number; episode: number }, allQualities = false): Promise<MoviePlayback> {
+  const qualities = allQualities ? [360, 480, 720] : [480];
   const probe = async (quality: number) => {
     const path = `/api/movies/hls/${encodeURIComponent(input.subjectId)}?season=${input.season}&episode=${input.episode}&quality=${quality}`;
     const url = `${CINEMAX_WEB}/api/stream?path=${encodeURIComponent(path)}`;
-    const res = await fetch(url, { headers: { Accept: "application/vnd.apple.mpegurl" } });
+    const res = await fetch(url, { headers: { Accept: "application/vnd.apple.mpegurl", "User-Agent": "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36" } });
     if (!res.ok) return null;
     const text = await res.text();
     if (!text.startsWith("#EXTM3U") || !text.includes("seg.beratech.loc.cc")) return null;
     return { id: `bera-hls-${quality}`, url, label: `${quality}p`, format: "HLS", resolution: quality, size: 0 };
   };
-  const streams = (await Promise.all(qualities.map((q) => probe(q).catch(() => null)))).filter(Boolean) as MoviePlayback["streams"];
+  let streams = (await Promise.all(qualities.map((q) => probe(q).catch(() => null)))).filter(Boolean) as MoviePlayback["streams"];
+  if (!streams.length && !allQualities) streams = (await Promise.all([360, 720].map((q) => probe(q).catch(() => null)))).filter(Boolean) as MoviePlayback["streams"];
   if (!streams.length) throw new Error("No HLS stream available.");
   return { streams, subtitles: [] };
 }
@@ -167,7 +183,7 @@ export function fetchDownloadPlayback(input: { subjectId: string; detailPath: st
   return Promise.race([
     (async () => {
       try {
-        return await beraHlsPlayback(input);
+        return await beraHlsPlayback(input, true);
       } catch { try {
         return await direct.playback(input.subjectId, input.detailPath, input.season, input.episode);
       } catch (directError) {

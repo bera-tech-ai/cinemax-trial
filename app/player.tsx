@@ -209,13 +209,14 @@ export default function PlayerScreen() {
     const merged = route.url && route.url === base.url
       ? `${base.url}|${Object.entries({ ...base.headers, ...route.headers }).map(([key, value]) => `${key}=${value}`).join("&")}`
       : selected;
+    if (!isLive && /cinemax\.beratech\.loc\.cc|seg\.beratech\.loc\.cc/.test(merged)) return { url: base.url, headers: {}, requestHeaders: { "User-Agent": "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36" } };
     return isLive ? liveStreamHeaders(merged) : resolveStreamHeaders(merged, { referer: PLAYER_REFERER });
   }, [selectedUrl, routeOptions, isLive]);
   const streamUrl = resolved.url;
   const mediaSourceUrl = streamUrl && Platform.OS === "web" && isProxyableHost(streamUrl) ? `${getApiBaseUrl()}/api/media-proxy?url=${encodeURIComponent(streamUrl)}` : streamUrl;
   const localMedia = /^(file|content):/i.test(mediaSourceUrl);
   const headers = localMedia || Platform.OS === "web" ? undefined : resolved.requestHeaders;
-  const playerSource = mediaSourceUrl && !useNativeLive ? { uri: mediaSourceUrl, headers, contentType: contentTypeFor(streamUrl), useCaching: Platform.OS !== "web" && !isLive, metadata: { title: String(title ?? "Cinemax"), artist: "Cinemax" } } : null;
+  const playerSource = mediaSourceUrl && !useNativeLive ? { uri: mediaSourceUrl, headers, contentType: contentTypeFor(streamUrl), useCaching: false, metadata: { title: String(title ?? "Cinemax"), artist: "Cinemax" } } : null;
   const player = useVideoPlayer(playerSource, (instance) => { instance.timeUpdateEventInterval = 0.25; if (mediaSourceUrl) instance.play(); });
   const selectedSubtitle = subtitleList.find((item) => (item.code || item.language) === subtitleKey);
   // Subtitle files are fetched through the Cinemax server whenever one is
