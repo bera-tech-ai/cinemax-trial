@@ -1,11 +1,11 @@
 {
   "notes": [
-    "Search, home and detail via Cinemax web/Bera API.",
-    "Actual movie playback and download via Cloudflare HLS.",
-    "Live TV and Football."
+    "Download, trailer, Live TV, Football, Drama and Novels restored.",
+    "Actual movie playback and HLS download via Cloudflare.",
+    "TV channels restored."
   ],
   "sportsStreamHost": "https://hsueuekaiwhhe.shop/",
-  "title": "Cinemax 1.3.33",
-  "url": "https://github.com/bera-tech-ai/cinemax-trial/releases/download/v1.3.33/app-release.apk",
-  "version": "1.3.33"
+  "title": "Cinemax 1.3.34",
+  "url": "https://github.com/bera-tech-ai/cinemax-trial/releases/download/v1.3.34/app-release.apk",
+  "version": "1.3.34"
 }
