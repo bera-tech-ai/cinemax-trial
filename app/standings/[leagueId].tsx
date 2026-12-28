@@ -3,12 +3,13 @@ import { Image, ScrollView, View } from "react-native";
 import { ScaledText as Text } from "@/components/scaled-text";
 
 import { AppHeader, CINEMAX, EmptyState, ScreenShell , SkeletonRows, ErrorState } from "@/components/cinemax";
-import { trpc } from "@/lib/trpc";
+import { useQuery } from "@tanstack/react-query";
+import { footballStandings } from "@/lib/bera-client";
 
 export default function StandingsScreen() {
   const params = useLocalSearchParams<{ leagueId?: string; league?: string }>();
   const leagueId = String(params.leagueId ?? "");
-  const query = trpc.sports.standings.useQuery({ leagueId }, { enabled: Boolean(leagueId), staleTime: 5 * 60 * 1000 });
+  const query = useQuery({ queryKey: ["football-standings", leagueId], queryFn: () => footballStandings(leagueId), enabled: Boolean(leagueId), staleTime: 5 * 60 * 1000 });
   const groups = query.data ?? [];
 
   return (

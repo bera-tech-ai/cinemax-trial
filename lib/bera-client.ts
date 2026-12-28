@@ -1,5 +1,5 @@
 import type { Novel, NovelChapter } from "@shared/content";
-import type { LiveTvChannel, SportMatch, SportMatchGroup } from "@shared/live";
+import type { H2HGroup, LiveTvChannel, MatchEventItem, MatchLineup, MatchStatPeriod, SportMatch, SportMatchGroup, StandingGroup } from "@shared/live";
 
 /** Bera API via Cinemax web proxy (key stays server-side). Replaces dead tRPC app server. */
 export const CINEMAX_WEB = "https://cinemax.beratech.loc.cc";
@@ -56,7 +56,7 @@ function toMatch(x: any, country = "", league = ""): SportMatch | null {
   const ended = x.finished === true || st.completed === true || st.state === "post";
   return {
     id: s(x.id), status: s(st.name || st.detail), statusLive: live ? "live" : "", playType: "", playPath: "",
-    league: s(x.league || league), leagueId: s(x.leagueSlug || ""), round: "", season: "", result: "",
+    league: s(x.league || league), leagueId: s(x.leagueSlug || ""), round: s(x.minute || st.clock || ""), season: "", result: "",
     startTime: Date.parse(s(x.date)) || 0, endTime: 0,
     team1: { id: s(home.id), name: s(home.name), abbreviation: s(home.abbreviation), avatar: s(home.logo), score: s(home.score ?? "") },
     team2: { id: s(away.id), name: s(away.name), abbreviation: s(away.abbreviation), avatar: s(away.logo), score: s(away.score ?? "") },
@@ -83,10 +83,68 @@ export async function footballTodayList(dateISO: string) {
     country: g.league.split(" • ")[0] || "", startTime: m.startTime, live: m.live, ended: m.ended, status: m.status,
   }))).sort((a, b) => a.startTime - b.startTime);
 }
-export async function footballStreams(id: string, home: string, away: string): Promise<{ name: string; url: string }[]> {
+export type FootballStream = { name: string; url: string; kind: string; alive: boolean | null };
+export type FootballStreamsResult = { available: boolean; note: string; leagueChannelOnly: boolean; streams: FootballStream[] };
+/**
+ * Streams for a match. Bera API usually returns live LEAGUE channels
+ * (kind "channel"/"league-channel"), not a feed of this exact match —
+ * callers must label them honestly and never as "this match live".
+ */
+export async function footballMatchStreams(id: string, home: string, away: string): Promise<FootballStreamsResult> {
   const j = await beraJson(`/api/sports/match/${encodeURIComponent(id)}/streams?home=${encodeURIComponent(home)}&away=${encodeURIComponent(away)}`);
-  const rows = j.streams || j.channels || j.results || [];
-  return rows.map((x: any) => ({ name: s(x.name || x.channel || x.title || "Stream"), url: s(x.url || x.stream || x.hls) })).filter((x: any) => x.url);
+  const rows = Array.isArray(j.streams) ? j.streams : [];
+  const streams: FootballStream[] = rows.map((x: any) => ({ name: s(x.name || x.channel || x.title || "Stream"), url: s(x.url || x.stream || x.hls), kind: s(x.kind), alive: typeof x.alive === "boolean" ? x.alive : null })).filter((x: FootballStream) => x.url);
+  const leagueChannelOnly = streams.length > 0 && streams.every((x) => !x.kind || x.kind.includes("channel"));
+  return { available: j.available === true && streams.length > 0, note: s(j.note), leagueChannelOnly, streams };
+}
+export async function footballStreams(id: string, home: string, away: string): Promise<FootballStream[]> {
+  return (await footballMatchStreams(id, home, away)).streams;
+}
+
+export type FootballMatchDetail = { match: SportMatch; events: MatchEventItem[]; stats: MatchStatPeriod[]; lineup: MatchLineup; h2h: H2HGroup[] };
+/** Match centre data from Bera API (replaces the dead tRPC app server). */
+export async function footballMatchDetail(id: string): Promise<FootballMatchDetail> {
+  const j = await beraJson(`/api/sports/match/${encodeURIComponent(id)}`);
+  const match = toMatch(j.match || {}, s(j.match?.country), s(j.match?.league));
+  if (!match) throw new Error("Match not found");
+  const events: MatchEventItem[] = (Array.isArray(j.events) ? j.events : []).map((x: any, i: number) => ({
+    id: s(x.id || i), type: s(x.type || x.kind).toUpperCase(), period: s(x.period), side: s(x.side || x.teamSide),
+    minute: s(x.minute ?? x.clock ?? ""), playerName: s(x.playerName || x.player || x.name), relatedPlayerName: s(x.relatedPlayerName || x.relatedPlayer),
+    homeScore: Number(x.homeScore ?? match.team1.score ?? 0) || 0, awayScore: Number(x.awayScore ?? match.team2.score ?? 0) || 0, reason: s(x.reason),
+  }));
+  const stats: MatchStatPeriod[] = (Array.isArray(j.stats) ? j.stats : []).map((x: any) => ({
+    period: s(x.period), label: s(x.label || x.period || "Full time"),
+    items: (Array.isArray(x.items) ? x.items : Array.isArray(x.stats) ? x.stats : []).map((y: any) => ({ code: s(y.code || y.label || y.name), label: s(y.label || y.name || y.code), home: s(y.home ?? y.homeValue ?? ""), away: s(y.away ?? y.awayValue ?? "") })),
+  })).filter((x: MatchStatPeriod) => x.items.length);
+  const toTeam = (x: any) => x && (Array.isArray(x.starters) || Array.isArray(x.players)) ? {
+    formation: s(x.formation), color: s(x.color),
+    starters: (x.starters || x.players || []).map((y: any) => ({ name: s(y.name), shirtNumber: Number(y.shirtNumber ?? y.number ?? 0) || 0, position: s(y.position), captain: y.captain === true, rating: s(y.rating) })),
+    substitutes: (x.substitutes || x.bench || []).map((y: any) => ({ name: s(y.name), shirtNumber: Number(y.shirtNumber ?? y.number ?? 0) || 0, position: s(y.position), captain: y.captain === true, rating: s(y.rating) })),
+  } : null;
+  const rawLineups = Array.isArray(j.lineups) ? j.lineups : [];
+  const lineup: MatchLineup = { status: "", home: toTeam(j.lineups?.home || rawLineups[0]), away: toTeam(j.lineups?.away || rawLineups[1]) };
+  const h2hRows = Array.isArray(j.headToHead) ? j.headToHead : Array.isArray(j.h2h) ? j.h2h : [];
+  const h2h: H2HGroup[] = h2hRows.length ? [{ scope: "H2H_SCOPE_HEAD_TO_HEAD", stageName: "", matches: h2hRows.map((x: any) => ({
+    startTime: Date.parse(s(x.date || x.startTime)) || 0, status: s(x.status?.detail || x.status),
+    homeName: s(x.home?.name || x.homeName), homeIcon: s(x.home?.logo || x.homeIcon), homeScore: s(x.home?.score ?? x.homeScore ?? ""),
+    awayName: s(x.away?.name || x.awayName), awayIcon: s(x.away?.logo || x.awayIcon), awayScore: s(x.away?.score ?? x.awayScore ?? ""),
+  })) }] : [];
+  return { match, events, stats, lineup, h2h };
+}
+
+/** League table. Only ESPN-style slugs (eng.1) have tables; ls-* leagues return []. */
+export async function footballStandings(leagueId: string): Promise<StandingGroup[]> {
+  if (!leagueId || leagueId.startsWith("ls-") || !leagueId.includes(".")) return [];
+  const j = await beraJson(`/api/sports/standings?league=${encodeURIComponent(leagueId)}`);
+  return (Array.isArray(j.groups) ? j.groups : []).map((g: any) => ({
+    group: s(g.name || g.group),
+    rows: (Array.isArray(g.table) ? g.table : []).map((x: any) => ({
+      rank: Number(x.position ?? x.rank ?? 0) || 0, teamName: s(x.team?.name || x.teamName), abbreviation: s(x.team?.abbreviation || x.abbreviation),
+      avatar: s(x.team?.logo || x.avatar), played: Number(x.played ?? 0) || 0, won: Number(x.won ?? 0) || 0, drawn: Number(x.drawn ?? 0) || 0,
+      lost: Number(x.lost ?? 0) || 0, goalsFor: Number(x.goalsFor ?? 0) || 0, goalsAgainst: Number(x.goalsAgainst ?? 0) || 0,
+      goalDifference: Number(x.goalDifference ?? 0) || 0, points: Number(x.points ?? 0) || 0,
+    })),
+  })).filter((g: StandingGroup) => g.rows.length);
 }
 
 export type TvCatChannel = { id: string; name: string; logo: string; country: string; category: string; streamUrl: string };

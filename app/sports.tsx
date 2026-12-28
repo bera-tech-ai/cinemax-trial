@@ -8,7 +8,7 @@ import { AppHeader, Chip, CINEMAX, EmptyState, Icon, ScreenShell, SectionHeader 
 import type { SportClip, SportEvent, SportMatch } from "@shared/live";
 import type { NewsArticle } from "@shared/content";
 import { useQuery } from "@tanstack/react-query";
-import { footballGroups, footballStreams as fetchFootballStreams, footballTodayList } from "@/lib/bera-client";
+import { footballGroups, footballMatchStreams as fetchFootballStreams, footballTodayList } from "@/lib/bera-client";
 import { useStreamEvents } from "@/lib/sport-channels";
 
 type Tab = "matches" | "highlights" | "replays" | "news";
@@ -53,7 +53,7 @@ export default function SportsScreen() {
   const leagueNames = useMemo(() => ["All", ...allGroups.map((group) => group.league)], [allGroups]);
   const groups = leagueFilter === "All" ? allGroups : allGroups.filter((group) => group.league === leagueFilter);
   const openStream = (url: string, title: string) => url && router.push({ pathname: "/player", params: { url, title, live: "1" } });
-  const openMatch = (match: SportMatch) => router.push({ pathname: "/match/[id]", params: { id: match.id, leagueId: match.leagueId, league: match.league } });
+  const openMatch = (match: SportMatch) => router.push({ pathname: "/match/[id]", params: { id: match.id, leagueId: match.leagueId, league: match.league, home: match.team1.name, away: match.team2.name } });
   const openStandings = (leagueId: string, league: string) => leagueId && router.push({ pathname: "/standings/[leagueId]", params: { leagueId, league } });
 
   const matchRow = (match: SportMatch) => {
@@ -133,11 +133,14 @@ export default function SportsScreen() {
                     </View>
                     {footballPick?.id === m.id ? (
                       footballStreams.isLoading ? <Text style={{ color: CINEMAX.muted, fontSize: 11, marginTop: 9 }}>Checking streams\u2026</Text>
-                      : (footballStreams.data ?? []).length ? (
-                        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 10 }}>
-                          {(footballStreams.data ?? []).map((stream, i) => (
-                            <Chip key={i} label={stream.name || `Stream ${i + 1}`} onPress={() => openStream(stream.url, `${m.home} v ${m.away}`)} />
-                          ))}
+                      : (footballStreams.data?.streams ?? []).length ? (
+                        <View style={{ marginTop: 10 }}>
+                          {footballStreams.data!.leagueChannelOnly ? <Text style={{ color: CINEMAX.muted, fontSize: 11, marginBottom: 8, lineHeight: 15 }}>League channels — live channel for this league, may be showing a different match.</Text> : null}
+                          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                            {(footballStreams.data!.streams).map((stream, i) => (
+                              <Chip key={i} label={stream.name || `Channel ${i + 1}`} onPress={() => openStream(stream.url, stream.name)} />
+                            ))}
+                          </View>
                         </View>
                       ) : (
                         <Pressable onPress={() => router.push("/live-tv")} style={{ marginTop: 10, padding: 10, borderRadius: 12, backgroundColor: CINEMAX.surfaceRaised }}>

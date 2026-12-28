@@ -5,7 +5,8 @@ import { ScaledText as Text } from "@/components/scaled-text";
 
 import { AppHeader, Chip, CINEMAX, EmptyState, Icon, PosterRail, ScreenShell, SectionHeader , SkeletonRows, ErrorState } from "@/components/cinemax";
 import type { MatchEventItem, SportMatch } from "@shared/live";
-import { trpc } from "@/lib/trpc";
+import { useQuery } from "@tanstack/react-query";
+import { footballMatchDetail, footballMatchStreams } from "@/lib/bera-client";
 import { useSportChannels, useStreamEvents } from "@/lib/sport-channels";
 
 type TabKey = "watch" | "events" | "stats" | "lineups" | "h2h" | "commentary";
@@ -42,19 +43,25 @@ function scopeLabel(scope: string, homeName: string, awayName: string): string {
 
 export default function MatchCentreScreen() {
   const router = useRouter();
-  const params = useLocalSearchParams<{ id?: string; leagueId?: string; league?: string }>();
+  const params = useLocalSearchParams<{ id?: string; leagueId?: string; league?: string; home?: string; away?: string }>();
   const matchId = String(params.id ?? "");
   const [tab, setTab] = useState<TabKey>("watch");
 
-  const detail = trpc.sports.matchDetail.useQuery({ matchId }, { enabled: Boolean(matchId), staleTime: 30_000, refetchInterval: 60_000 });
-  const events = trpc.sports.matchEvents.useQuery({ matchId }, { enabled: Boolean(matchId) && tab === "events", staleTime: 30_000 });
-  const stats = trpc.sports.matchStats.useQuery({ matchId }, { enabled: Boolean(matchId) && tab === "stats", staleTime: 60_000 });
-  const lineup = trpc.sports.matchLineup.useQuery({ matchId }, { enabled: Boolean(matchId) && tab === "lineups", staleTime: 60_000 });
-  const h2h = trpc.sports.matchH2h.useQuery({ matchId }, { enabled: Boolean(matchId) && tab === "h2h", staleTime: 60_000 });
-  const flow = trpc.sports.matchFlow.useQuery({ matchId, lastSort: "" }, { enabled: Boolean(matchId) && tab === "commentary", staleTime: 30_000 });
+  // Bera API via Cinemax web proxy — the old tRPC app server is dead, which
+  // left this screen on "Home / Away — temporarily unavailable".
+  const detailQuery = useQuery({ queryKey: ["football-match", matchId], queryFn: () => footballMatchDetail(matchId), enabled: Boolean(matchId), staleTime: 30_000, refetchInterval: 60_000 });
+  const detail = { data: detailQuery.data?.match, isLoading: detailQuery.isLoading, isError: detailQuery.isError, refetch: detailQuery.refetch };
+  const events = { data: detailQuery.data?.events, isLoading: detailQuery.isLoading };
+  const stats = { data: detailQuery.data?.stats, isLoading: detailQuery.isLoading };
+  const lineup = { data: detailQuery.data?.lineup, isLoading: detailQuery.isLoading };
+  const h2h = { data: detailQuery.data?.h2h, isLoading: detailQuery.isLoading };
+  const flow = { data: [] as { id: string; content: string; time: string }[], isLoading: false };
   const streamEvents = useStreamEvents(tab === "watch");
 
   const match = detail.data;
+  const homeName = match?.team1.name || String(params.home ?? "");
+  const awayName = match?.team2.name || String(params.away ?? "");
+  const beraStreams = useQuery({ queryKey: ["football-match-streams", matchId, homeName, awayName], queryFn: () => footballMatchStreams(matchId, homeName, awayName), enabled: Boolean(matchId) && tab === "watch" && Boolean(homeName && awayName), staleTime: 60_000 });
   // The match's own signed stream link is unreliable (it can refuse the
   // phone's connection), so the Watch tab also looks up the same fixture in
   // the stream-events feed — those channels are the open ones that actually
@@ -108,20 +115,20 @@ export default function MatchCentreScreen() {
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 30 }}>
         <View style={{ marginHorizontal: 16, marginTop: 8, padding: 18, borderRadius: 22, backgroundColor: CINEMAX.surface }}>
           <Text style={{ color: match?.live ? CINEMAX.red : CINEMAX.muted, fontSize: 11, fontWeight: "900", letterSpacing: 1, textAlign: "center" }}>
-            {detail.isLoading ? "LOADING…" : match?.live ? "● LIVE NOW" : match?.ended ? "FULL TIME" : kickoff(match) || "UPCOMING"}
+            {detail.isLoading ? "LOADING…" : match?.live ? `● LIVE${match.round ? ` ${match.round}` : ""}` : match?.ended ? "FULL TIME" : kickoff(match) || "UPCOMING"}
           </Text>
           <View style={{ flexDirection: "row", alignItems: "center", marginTop: 14, gap: 8 }}>
             <View style={{ flex: 1, alignItems: "center" }}>
               {match?.team1.avatar ? <Image source={{ uri: match.team1.avatar }} style={{ width: 52, height: 52, borderRadius: 26, backgroundColor: CINEMAX.surfaceRaised }} /> : null}
-              <Text style={{ color: CINEMAX.white, fontSize: 14, fontWeight: "800", textAlign: "center", marginTop: 8 }}>{match?.team1.name || "Home"}</Text>
+              <Text style={{ color: CINEMAX.white, fontSize: 14, fontWeight: "800", textAlign: "center", marginTop: 8 }}>{homeName || "Home"}</Text>
             </View>
             <View style={{ alignItems: "center", minWidth: 86 }}>
               <Text style={{ color: CINEMAX.white, fontSize: 30, fontWeight: "900" }}>{match ? `${match.team1.score || "–"} : ${match.team2.score || "–"}` : "– : –"}</Text>
-              {match?.round ? <Text style={{ color: CINEMAX.muted, fontSize: 11, marginTop: 4 }}>{match.round}</Text> : null}
+              {match?.round && !match.live ? <Text style={{ color: CINEMAX.muted, fontSize: 11, marginTop: 4 }}>{match.round}</Text> : null}
             </View>
             <View style={{ flex: 1, alignItems: "center" }}>
               {match?.team2.avatar ? <Image source={{ uri: match.team2.avatar }} style={{ width: 52, height: 52, borderRadius: 26, backgroundColor: CINEMAX.surfaceRaised }} /> : null}
-              <Text style={{ color: CINEMAX.white, fontSize: 14, fontWeight: "800", textAlign: "center", marginTop: 8 }}>{match?.team2.name || "Away"}</Text>
+              <Text style={{ color: CINEMAX.white, fontSize: 14, fontWeight: "800", textAlign: "center", marginTop: 8 }}>{awayName || "Away"}</Text>
             </View>
           </View>
           {leagueId ? (
@@ -141,7 +148,22 @@ export default function MatchCentreScreen() {
         {tab === "watch" ? (
           <View>
             {detail.isLoading ? <SkeletonRows count={3} /> : null}
-            {detail.isError ? <Text style={{ color: CINEMAX.muted, textAlign: "center", margin: 18 }}>Match data is temporarily unavailable.</Text> : null}
+            {detail.isError && !match ? <ErrorState title="Match data unavailable" detail="Check your connection and try again." onRetry={() => void detail.refetch()} /> : null}
+            {!feedPlayable.length && (beraStreams.data?.streams.length ?? 0) > 0 ? (
+              <>
+                <SectionHeader title={beraStreams.data!.leagueChannelOnly ? "League channels" : "Watch live"} action={`${beraStreams.data!.streams.length} channel${beraStreams.data!.streams.length === 1 ? "" : "s"}`} />
+                {beraStreams.data!.leagueChannelOnly ? <Text style={{ color: CINEMAX.muted, fontSize: 11, paddingHorizontal: 16, marginBottom: 10, lineHeight: 16 }}>Live channel for this league — it may be showing a different match, not necessarily {homeName} v {awayName}.</Text> : null}
+                {beraStreams.data!.streams.map((channel, index) => (
+                  <Pressable key={`${channel.url}-${index}`} onPress={() => openStream(channel.url, channel.name)} style={({ pressed }) => [{ marginHorizontal: 16, marginBottom: 10, padding: 14, borderRadius: 16, backgroundColor: CINEMAX.surfaceRaised, flexDirection: "row", alignItems: "center", gap: 12 }, pressed && { opacity: 0.72 }]}>
+                    <View style={{ width: 38, height: 38, borderRadius: 13, backgroundColor: CINEMAX.surfaceRaised, alignItems: "center", justifyContent: "center" }}><Icon name="play-arrow" size={20} color={CINEMAX.onAccent} /></View>
+                    <Text style={{ color: CINEMAX.white, fontWeight: "800", flex: 1 }}>{channel.name || `Channel ${index + 1}`}</Text>
+                    {beraStreams.data!.leagueChannelOnly ? <View style={{ paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8, backgroundColor: CINEMAX.surface }}><Text style={{ color: CINEMAX.white, fontSize: 10, fontWeight: "900" }}>LEAGUE</Text></View> : null}
+                    <Icon name="chevron-right" size={22} color={CINEMAX.muted} />
+                  </Pressable>
+                ))}
+              </>
+            ) : null}
+            {beraStreams.isLoading && !feedPlayable.length ? <Text style={{ color: CINEMAX.muted, fontSize: 12, paddingHorizontal: 16, marginTop: 16 }}>Checking streams…</Text> : null}
             {feedPlayable.length ? (
               <>
                 <SectionHeader title="Watch live" action={`${feedPlayable.length} server${feedPlayable.length === 1 ? "" : "s"}`} />
@@ -156,7 +178,7 @@ export default function MatchCentreScreen() {
                 <Text style={{ color: CINEMAX.muted, fontSize: 11, paddingHorizontal: 16, marginBottom: 6, lineHeight: 16 }}>Stream stuck or blank? Switch servers inside the player — tap the Servers button while watching.</Text>
               </>
             ) : null}
-            {match && (matchPlayable.length || match.playPath) && !feedPlayable.length ? (
+            {match && (matchPlayable.length || match.playPath) && !feedPlayable.length && !(beraStreams.data?.streams.length) ? (
               <>
                 <SectionHeader title="Watch live" action={`${matchPlayable.length || 1} channel${(matchPlayable.length || 1) === 1 ? "" : "s"}`} />
                 {(matchPlayable.length ? matchPlayable : [{ name: "Live stream", url: match.playPath, scheme: "", api: "", tokenApi: "", tag: "", colorHex: "", drm: false, alive: null }]).map((channel, index) => (
@@ -168,8 +190,8 @@ export default function MatchCentreScreen() {
                 ))}
               </>
             ) : null}
-            {match && !matchPlayable.length && !match.playPath && !feedPlayable.length && !detail.isLoading ? (
-              <Text style={{ color: CINEMAX.muted, fontSize: 12, paddingHorizontal: 16, marginTop: 16, lineHeight: 18 }}>No stream is listed for this match yet. Streams usually appear close to kick-off — check the Sports page's live stream events too.</Text>
+            {match && !matchPlayable.length && !match.playPath && !feedPlayable.length && !beraStreams.isLoading && !(beraStreams.data?.streams.length) && !detail.isLoading ? (
+              <Text style={{ color: CINEMAX.muted, fontSize: 12, paddingHorizontal: 16, marginTop: 16, lineHeight: 18 }}>No live feed or league channel is available for this match right now. Check again close to kick-off.</Text>
             ) : null}
             {match?.highlights.length ? (
               <>

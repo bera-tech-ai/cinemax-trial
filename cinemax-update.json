@@ -1,11 +1,10 @@
 {
   "notes": [
-    "Download, trailer, Live TV, Football, Drama and Novels restored.",
-    "Actual movie playback and HLS download via Cloudflare.",
-    "TV channels restored."
+    "Sports match pages fixed \u2014 real teams, scores and streams.",
+    "League channels labelled honestly."
   ],
   "sportsStreamHost": "https://hsueuekaiwhhe.shop/",
-  "title": "Cinemax 1.3.34",
-  "url": "https://github.com/bera-tech-ai/cinemax-trial/releases/download/v1.3.34/app-release.apk",
-  "version": "1.3.34"
+  "title": "Cinemax 1.3.35",
+  "url": "https://github.com/bera-tech-ai/cinemax-trial/releases/download/v1.3.35/app-release.apk",
+  "version": "1.3.35"
 }

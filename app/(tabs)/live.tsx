@@ -52,7 +52,7 @@ export default function LiveScreen() {
   const loading = live.isLoading && !live.channels.length;
   const failed = live.isError && (kids || dayMatches.isError);
 
-  const openMatch = (match: SportMatch) => router.push({ pathname: "/match/[id]", params: { id: match.id, leagueId: match.leagueId, league: match.league } });
+  const openMatch = (match: SportMatch) => router.push({ pathname: "/match/[id]", params: { id: match.id, leagueId: match.leagueId, league: match.league, home: match.team1.name, away: match.team2.name } });
 
   return (
     <ScreenShell>

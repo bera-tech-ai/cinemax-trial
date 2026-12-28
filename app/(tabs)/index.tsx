@@ -52,7 +52,7 @@ function PopularMatches() {
       {rows.map((row, rowIndex) => (
         <View key={rowIndex} style={{ flexDirection: "row", gap: 12, paddingHorizontal: 16, marginBottom: 12 }}>
           {row.map((match) => (
-            <Pressable key={match.id} onPress={() => router.push({ pathname: "/match/[id]", params: { id: match.id, leagueId: match.leagueId, league: match.league } })} style={({ pressed }) => [{ flex: 1, borderRadius: 18, backgroundColor: CINEMAX.surface, padding: 13, borderWidth: match.live ? 1 : 0, borderColor: CINEMAX.red }, pressed && { opacity: 0.75 }]}>
+            <Pressable key={match.id} onPress={() => router.push({ pathname: "/match/[id]", params: { id: match.id, leagueId: match.leagueId, league: match.league, home: match.team1.name, away: match.team2.name } })} style={({ pressed }) => [{ flex: 1, borderRadius: 18, backgroundColor: CINEMAX.surface, padding: 13, borderWidth: match.live ? 1 : 0, borderColor: CINEMAX.red }, pressed && { opacity: 0.75 }]}>
               <View style={{ flexDirection: "row", alignItems: "center" }}>
                 <Text style={{ color: CINEMAX.muted, fontSize: 9, fontWeight: "900", letterSpacing: 0.8, flex: 1 }} numberOfLines={1}>{match.league.toUpperCase()}</Text>
                 <Text style={{ color: CINEMAX.muted, fontSize: 10, fontWeight: "800" }}>{timeLabel(match)}</Text>
