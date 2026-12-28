@@ -316,6 +316,9 @@ export function parseHome(data: Record<string, unknown>): MovieHome {
 function parseStream(value: Record<string, unknown>, fallbackFormat = ""): MovieStream | null {
   const url = text(value.url);
   if (!url) return null;
+  // MovieBox anti-scraper placeholder ("App Upgrade Notice" MP4 on
+  // macdn.../other/...) is not a stream — never offer it for play/download.
+  if (/macdn\.aoneroom\.com\/other\//i.test(url)) return null;
   const quality = text(value.resolutions) || text(value.resolution) || text(value.quality);
   const resolution = Number((quality.match(/\d{3,4}/) ?? ["0"])[0]);
   const format = text(value.format) || fallbackFormat.toUpperCase();

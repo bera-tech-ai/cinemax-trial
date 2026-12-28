@@ -105,6 +105,30 @@ export function useMoviePlayback(input: { subjectId: string; detailPath: string;
   });
 }
 
+const CINEMAX_WEB = "https://cinemax.beratech.loc.cc";
+
+/**
+ * Real playback via Bera API HLS (Cloudflare seg route) — the same route
+ * Cinemax web plays. MovieBox h5 now returns only a 23s "App Upgrade
+ * Notice" placeholder MP4, so direct/server playback must not be primary.
+ * Playlist is validated (#EXTM3U + seg host) before it is offered.
+ */
+async function beraHlsPlayback(input: { subjectId: string; season: number; episode: number }): Promise<MoviePlayback> {
+  const qualities = [360, 480, 720];
+  const probe = async (quality: number) => {
+    const path = `/api/movies/hls/${encodeURIComponent(input.subjectId)}?season=${input.season}&episode=${input.episode}&quality=${quality}`;
+    const url = `${CINEMAX_WEB}/api/stream?path=${encodeURIComponent(path)}`;
+    const res = await fetch(url, { headers: { Accept: "application/vnd.apple.mpegurl" } });
+    if (!res.ok) return null;
+    const text = await res.text();
+    if (!text.startsWith("#EXTM3U") || !text.includes("seg.beratech.loc.cc")) return null;
+    return { id: `bera-hls-${quality}`, url, label: `${quality}p`, format: "HLS", resolution: quality, size: 0 };
+  };
+  const streams = (await Promise.all(qualities.map((q) => probe(q).catch(() => null)))).filter(Boolean) as MoviePlayback["streams"];
+  if (!streams.length) throw new Error("No HLS stream available.");
+  return { streams, subtitles: [] };
+}
+
 export function fetchMoviePlayback(input: { subjectId: string; detailPath: string; season: number; episode: number }): Promise<MoviePlayback> {
   // Hard cap: resolving a stream must never spin forever (a slow provider
   // lookup once left "Preparing download…" hanging for minutes). With the
@@ -113,9 +137,11 @@ export function fetchMoviePlayback(input: { subjectId: string; detailPath: strin
     setTimeout(() => reject(new Error("Preparing took too long — the provider is slow right now. Please try again.")), 35_000);
   });
   return Promise.race([
-    withFallback(
-      () => direct.playback(input.subjectId, input.detailPath, input.season, input.episode),
-      (client) => client.moviebox.playback.query(input),
+    beraHlsPlayback(input).catch(() =>
+      withFallback(
+        () => direct.playback(input.subjectId, input.detailPath, input.season, input.episode),
+        (client) => client.moviebox.playback.query(input),
+      ),
     ),
     timeout,
   ]);

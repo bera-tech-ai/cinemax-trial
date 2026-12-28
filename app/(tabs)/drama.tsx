@@ -49,7 +49,7 @@ type Mode = "for-you" | "following";
 
 function contentTypeFor(url: string): "auto" | "hls" | "dash" {
   const clean = url.split("?", 1)[0].toLowerCase();
-  if (clean.endsWith(".m3u8")) return "hls";
+  if (clean.endsWith(".m3u8") || url.includes("/api/movies/hls") || url.includes("%2Fapi%2Fmovies%2Fhls")) return "hls";
   if (clean.endsWith(".mpd")) return "dash";
   return "auto";
 }
