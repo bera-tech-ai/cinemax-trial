@@ -1,10 +1,9 @@
 {
   "notes": [
-    "Sports match pages fixed \u2014 real teams, scores and streams.",
-    "League channels labelled honestly."
+    "All seasons and episodes now show on series pages."
   ],
   "sportsStreamHost": "https://hsueuekaiwhhe.shop/",
-  "title": "Cinemax 1.3.35",
-  "url": "https://github.com/bera-tech-ai/cinemax-trial/releases/download/v1.3.35/app-release.apk",
-  "version": "1.3.35"
+  "title": "Cinemax 1.3.36",
+  "url": "https://github.com/bera-tech-ai/cinemax-trial/releases/download/v1.3.36/app-release.apk",
+  "version": "1.3.36"
 }

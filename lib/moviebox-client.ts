@@ -123,7 +123,13 @@ async function webDetail(subjectId:string):Promise<MovieDetail>{
   // the server-side Bera detail loses to the placeholder trap. Merge best-effort.
   try{
     const d=await Promise.race([direct.detail(subjectId),new Promise<never>((_,rej)=>setTimeout(()=>rej(new Error('timeout')),9000))]);
-    return {...base,backdrop:d.backdrop||base.backdrop,trailerUrl:(d.trailerUrl&&!PLACEHOLDER.test(d.trailerUrl))?d.trailerUrl:base.trailerUrl,cast:d.cast?.length?d.cast:base.cast,seasons:d.seasons?.length?d.seasons:base.seasons,episodes:d.episodes||{},related:d.related||[],duration:d.duration||base.duration,country:d.country||base.country,detailPath:d.detailPath||base.detailPath};
+    // Direct detail invents a Season 1 / 1-episode fallback when the provider
+    // omits resource.seasons on the phone path. That must never override the
+    // real seasons from Bera API (Witcher S1-S4 x 8 showed as S1 x 1).
+    // Keep whichever source lists more episodes in total.
+    const totalEps=(rows:{maxEpisode:number}[])=>rows.reduce((sum,row)=>sum+(Number(row.maxEpisode)||0),0);
+    const seasons=totalEps(d.seasons||[])>totalEps(base.seasons)?d.seasons:base.seasons;
+    return {...base,backdrop:d.backdrop||base.backdrop,trailerUrl:(d.trailerUrl&&!PLACEHOLDER.test(d.trailerUrl))?d.trailerUrl:base.trailerUrl,cast:d.cast?.length?d.cast:base.cast,seasons,episodes:d.episodes||{},related:d.related||[],duration:d.duration||base.duration,country:d.country||base.country,detailPath:d.detailPath||base.detailPath};
   }catch{return base;}
 }
 
