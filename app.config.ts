@@ -56,13 +56,13 @@ const publicRuntime = {
     process.env.VITE_APP_ID ??
     process.env.EXPO_PUBLIC_APP_ID ??
     "",
-  apiBaseUrl: "https://app.beratech.loc.cc", // Bera VPS (Vercel paused 2026-12-23)
+  apiBaseUrl: "https://cinemax.beratech.loc.cc", // Cinemax web Vercel/Cloudflare (app server down)
 };
 
 const config: ExpoConfig = {
   name: env.appName,
   slug: env.appSlug,
-  version: "1.3.32",
+  version: "1.3.33",
   extra: {
     ...publicRuntime,
     eas: {
@@ -91,7 +91,7 @@ const config: ExpoConfig = {
     package: env.androidPackage,
     // Firebase (FCM) client config for OneSignal push delivery.
     googleServicesFile: "./google-services.json",
-    versionCode: 36,
+    versionCode: 37,
     permissions: ["POST_NOTIFICATIONS", "android.permission.DOWNLOAD_WITHOUT_NOTIFICATION", "WAKE_LOCK", "FOREGROUND_SERVICE", "FOREGROUND_SERVICE_MEDIA_PLAYBACK", "FOREGROUND_SERVICE_DATA_SYNC", "REQUEST_INSTALL_PACKAGES"],
     intentFilters: [
       {

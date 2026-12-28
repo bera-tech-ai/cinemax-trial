@@ -1,7 +1,11 @@
 {
-  "notes": ["Novels tab: search and read novels with chapters.", "Football and Sports menu now at the top.", "Live TV channels and Football."],
+  "notes": [
+    "Search, home and detail via Cinemax web/Bera API.",
+    "Actual movie playback and download via Cloudflare HLS.",
+    "Live TV and Football."
+  ],
   "sportsStreamHost": "https://hsueuekaiwhhe.shop/",
-  "title": "Cinemax 1.3.31",
-  "url": "https://github.com/bera-tech-ai/cinemax-trial/releases/download/v1.3.31/app-release.apk",
-  "version": "1.3.31"
+  "title": "Cinemax 1.3.33",
+  "url": "https://github.com/bera-tech-ai/cinemax-trial/releases/download/v1.3.33/app-release.apk",
+  "version": "1.3.33"
 }
