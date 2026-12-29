@@ -7,7 +7,8 @@ import * as FileSystem from "expo-file-system/legacy";
 import { AppHeader, CINEMAX, EmptyState, Icon, ScreenShell, SkeletonRows } from "@/components/cinemax";
 import { artworkChain } from "@/lib/artwork";
 import { isBackgroundDownloadSupported } from "@/modules/cinemax-background-download";
-import { listDownloads, pauseDownload, removeDownload, retryDownload, resumeDownload, saveDownloadToDevice, type DownloadRecord } from "@/lib/downloads";
+import { attachSubtitlesToDownload, listDownloads, pauseDownload, removeDownload, retryDownload, resumeDownload, saveDownloadToDevice, type DownloadRecord } from "@/lib/downloads";
+import { fetchDownloadPlayback } from "@/lib/moviebox-client";
 import { listPendingQuickDownloads, processQuickDownloadQueue } from "@/lib/quick-download";
 
 function formatBytes(bytes: number): string {
@@ -65,7 +66,7 @@ export default function DownloadsScreen() {
   const router = useRouter();
   const [items, setItems] = useState<DownloadRecord[]>([]);
   const [loading, setLoading] = useState(true);
-  const [openFolders, setOpenFolders] = useState<Record<string, boolean>>({});
+  const [openFolderKey, setOpenFolderKey] = useState<string | null>(null);
   const [actionMessage, setActionMessage] = useState("");
   const [deviceStorage, setDeviceStorage] = useState<{ total: number; free: number } | null>(null);
   const [confirmDeleteKey, setConfirmDeleteKey] = useState<string | null>(null);
@@ -165,7 +166,7 @@ export default function DownloadsScreen() {
               </Pressable>
             ) : null}
           </View>
-          <Text style={{ color: CINEMAX.muted, fontSize: 12, marginTop: 4 }}>{item.season > 0 ? `${item.title} · ${episode} · ` : ""}{item.quality}{size > 0 ? ` · ${formatBytes(size)}` : ""} · {item.includeExtras ? "Subtitles included" : "Video only"}</Text>
+          <Text style={{ color: CINEMAX.muted, fontSize: 12, marginTop: 4 }}>{item.season > 0 ? `${item.title} · ${episode} · ` : ""}{item.quality}{size > 0 ? ` · ${formatBytes(size)}` : ""} · {item.subtitleTracks?.length ? `Subtitles: ${item.subtitleTracks.map((t) => t.language || t.code).filter(Boolean).join(", ")}` : item.subtitleUris?.length ? "Subtitles included" : "No subtitles saved"}</Text>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 5, marginTop: 5 }}>
             {item.status === "completed" ? <Icon name="check-circle" size={14} color={CINEMAX.white} /> : null}
             <Text style={{ color: item.status === "completed" ? CINEMAX.white : item.status === "failed" ? CINEMAX.red : CINEMAX.muted, fontSize: 12, fontWeight: "700" }}>{status}</Text>
@@ -176,6 +177,12 @@ export default function DownloadsScreen() {
             </View>
           ) : null}
           <View style={{ flexDirection: "row", gap: 8, marginTop: 9, alignItems: "center" }}>
+            {item.status === "completed" && !item.subtitleUris?.length ? (
+              <Pressable onPress={() => void act(async () => { const playback = await fetchDownloadPlayback({ subjectId: item.subjectId, detailPath: item.detailPath ?? "", season: item.season, episode: item.episode }); await attachSubtitlesToDownload(item.id, playback.subtitles); }, "Subtitles downloaded and saved with this title.")} style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 11, paddingVertical: 6, borderRadius: 14, backgroundColor: "#FFFFFF" }}>
+                <Icon name="closed-caption" size={14} color="#000000" />
+                <Text style={{ color: "#000000", fontSize: 11, fontWeight: "800" }}>Download subtitles</Text>
+              </Pressable>
+            ) : null}
             {item.status === "completed" && item.localUri ? (
               <Pressable
                 onPress={() => void act(async () => {
@@ -219,7 +226,7 @@ export default function DownloadsScreen() {
 
   const renderGroup = (group: DownloadGroup) => {
     if (!group.series) return <View key={group.key}>{renderItem(group.records[0])}</View>;
-    const isOpen = Boolean(openFolders[group.key]);
+    const isOpen = openFolderKey === group.key;
     const seasons = [...new Set(group.records.map((record) => record.season))].sort((left, right) => left - right);
     const downloaded = group.records.filter((record) => record.status === "completed").length;
     const allDownloaded = downloaded === group.records.length;
@@ -227,7 +234,7 @@ export default function DownloadsScreen() {
     const confirming = confirmDeleteKey === group.key;
     return (
       <View key={group.key} style={{ marginTop: 12, borderRadius: 16, backgroundColor: CINEMAX.surface, overflow: "hidden" }}>
-        <Pressable onPress={() => setOpenFolders((current) => ({ ...current, [group.key]: !current[group.key] }))} style={{ minHeight: 96, padding: 12, flexDirection: "row", alignItems: "center", gap: 12 }}>
+        <Pressable onPress={() => setOpenFolderKey(group.key)} style={{ minHeight: 96, padding: 12, flexDirection: "row", alignItems: "center", gap: 12 }}>
           <Image source={{ uri: artworkChain(480, group.cover)[0] ?? group.cover }} style={{ width: 104, height: 59, borderRadius: 8, backgroundColor: CINEMAX.surfaceRaised }} resizeMode="cover" />
           <View style={{ flex: 1 }}>
             <Text style={{ color: CINEMAX.white, fontSize: 15, fontWeight: "900" }} numberOfLines={1}>{group.title}</Text>
@@ -247,9 +254,9 @@ export default function DownloadsScreen() {
             ) : null}
           </View>
           <View style={{ width: 40, height: 40, borderRadius: 13, backgroundColor: CINEMAX.surfaceRaised, alignItems: "center", justifyContent: "center" }}>
-            <Icon name={isOpen ? "folder-open" : "folder"} size={20} color={CINEMAX.white} />
+            <Icon name="folder-open" size={20} color={CINEMAX.white} />
           </View>
-          <Icon name={isOpen ? "expand-less" : "expand-more"} size={22} color={CINEMAX.muted} />
+          <Icon name="chevron-right" size={22} color={CINEMAX.muted} />
         </Pressable>
         {isOpen ? (
           <View style={{ paddingHorizontal: 10, paddingBottom: 12 }}>
@@ -259,7 +266,7 @@ export default function DownloadsScreen() {
                 onPress={() => {
                   if (!confirming) { setConfirmDeleteKey(group.key); return; }
                   setConfirmDeleteKey(null);
-                  setOpenFolders((current) => ({ ...current, [group.key]: false }));
+                  setOpenFolderKey(null);
                   void act(async () => { for (const record of group.records) await removeDownload(record.id); }, "Series removed from downloads.");
                 }}
                 hitSlop={8}
@@ -287,6 +294,29 @@ export default function DownloadsScreen() {
   };
 
   const usedFraction = deviceStorage ? Math.min(1, storageUsed / deviceStorage.total) : 0;
+
+  const openGroup = openFolderKey ? groups.find((group) => group.key === openFolderKey) : undefined;
+  if (openGroup) {
+    // Separate page: only this series' episodes — scrolling never reaches
+    // another series below it. Back returns to the downloads list.
+    return (
+      <ScreenShell>
+        <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 16, paddingTop: 12, gap: 10 }}>
+          <Pressable onPress={() => setOpenFolderKey(null)} hitSlop={10} style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: CINEMAX.surface, alignItems: "center", justifyContent: "center" }}>
+            <Icon name="arrow-back" size={20} color={CINEMAX.white} />
+          </Pressable>
+          <View style={{ flex: 1 }}>
+            <Text style={{ color: CINEMAX.white, fontSize: 22, fontWeight: "900" }} numberOfLines={1}>{openGroup.title}</Text>
+            <Text style={{ color: CINEMAX.muted, fontSize: 12, marginTop: 2 }}>{openGroup.records.length} downloaded episode{openGroup.records.length === 1 ? "" : "s"} · subtitles saved with each episode</Text>
+          </View>
+        </View>
+        <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 30 }}>
+          {actionMessage ? <Text accessibilityLiveRegion="polite" style={{ color: CINEMAX.muted, fontSize: 12, marginTop: 10 }}>{actionMessage}</Text> : null}
+          {renderGroup(openGroup)}
+        </ScrollView>
+      </ScreenShell>
+    );
+  }
 
   return (
     <ScreenShell>

@@ -129,6 +129,8 @@ export default function PlayerScreen() {
   const [subtitleError, setSubtitleError] = useState("");
   const [caption, setCaption] = useState("");
   const [resume, setResume] = useState(0);
+  const [offlineSubUri, setOfflineSubUri] = useState("");
+  const resumeSeekedRef = useRef("");
   const [playerReady, setPlayerReady] = useState(false);
   const [playerError, setPlayerError] = useState(false);
   const lastPosition = useRef(0);
@@ -247,6 +249,16 @@ export default function PlayerScreen() {
     return () => { active = false; };
   }, [id, seasonNumber, episodeNumber, isLive]);
 
+  // Resume seek: history loads async and readyToPlay may fire first, so seek
+  // whenever both the saved point and a ready player exist (once per title).
+  useEffect(() => {
+    const key = `${id}|${seasonNumber}|${episodeNumber}|${mediaSourceUrl}`;
+    if (!resume || isLive || !playerReady || resumeSeekedRef.current === key) return;
+    if (player.currentTime < resume - 5) player.currentTime = resume;
+    resumeSeekedRef.current = key;
+    lastPosition.current = resume;
+  }, [resume, playerReady, id, seasonNumber, episodeNumber, mediaSourceUrl, isLive, player]);
+
   // ---------------------------------------------------------------------------
   // Next episode + autoplay. The next episode comes from the title's detail
   // (same season, else the first episode of the next season), falling back to
@@ -352,9 +364,10 @@ export default function PlayerScreen() {
       localUri: localMedia ? mediaSourceUrl : undefined,
       title: displayTitle,
     });
-    const candidates = orderedOfflineSubtitleUris(record?.subtitleUris, record?.subtitleTracks);
+    const ordered = orderedOfflineSubtitleUris(record?.subtitleUris, record?.subtitleTracks);
+    const candidates = offlineSubUri ? [offlineSubUri, ...ordered.filter((uri) => uri !== offlineSubUri)] : ordered;
     if (!candidates.length) {
-      if (localMedia) setSubtitleError("No subtitles were saved with this download. Re-download with Video + subtitles to add them.");
+      if (localMedia) setSubtitleError("No subtitles saved yet — open Downloads and tap Download subtitles for this title.");
       return;
     }
     let active = true;
@@ -376,10 +389,10 @@ export default function PlayerScreen() {
           }
         } catch { /* try the next saved track */ }
       }
-      if (active) { setCues([]); setSubtitleError("Downloaded subtitles could not be read. Re-download with Video + subtitles."); }
+      if (active) { setCues([]); setSubtitleError("Downloaded subtitles could not be read. Re-download subtitles from Downloads."); }
     })();
     return () => { active = false; };
-  }, [downloadRecords, id, seasonNumber, episodeNumber, localMedia, mediaSourceUrl, displayTitle, subtitleList.length, subtitleKey]);
+  }, [downloadRecords, id, seasonNumber, episodeNumber, localMedia, mediaSourceUrl, displayTitle, subtitleList.length, subtitleKey, offlineSubUri]);
 
   useEffect(() => {
     if (!subtitleKey) { Reflect.set(player as object, "subtitleTrack", null); return; }
@@ -852,9 +865,15 @@ export default function PlayerScreen() {
         });
       });
     } else if (panel === "subtitles") {
-      rows.push({ key: "off", label: "Off", active: !subtitleKey && !cues.length, onPress: () => { subtitleTouched.current = true; setSubtitleKey(""); setCues([]); setCaption(""); setPanel(null); pokeControls(); } });
-      if (localMedia && cues.length) {
-        rows.push({ key: "downloaded", label: "Downloaded subtitles", detail: "Saved with this download", active: true, onPress: () => { setPanel(null); pokeControls(); } });
+      rows.push({ key: "off", label: "Off", active: !subtitleKey && !cues.length, onPress: () => { subtitleTouched.current = true; setSubtitleKey(""); setOfflineSubUri(""); setCues([]); setCaption(""); setPanel(null); pokeControls(); } });
+      if (localMedia) {
+        const record = findSubtitleDownloadRecord(downloadRecords, { subjectId: id, season: seasonNumber, episode: episodeNumber, localUri: mediaSourceUrl, title: displayTitle });
+        const uris = record?.subtitleUris ?? [];
+        if (uris.length) uris.forEach((uri, index) => {
+          const track = record?.subtitleTracks?.[index];
+          rows.push({ key: uri, label: track?.language || track?.code || `Downloaded subtitle ${index + 1}`, detail: "Saved with this download", active: offlineSubUri ? offlineSubUri === uri : index === 0 && Boolean(cues.length), onPress: () => { subtitleTouched.current = false; setOfflineSubUri(uri); setPanel(null); pokeControls(); } });
+        });
+        else if (cues.length) rows.push({ key: "downloaded", label: "Downloaded subtitles", detail: "Saved with this download", active: true, onPress: () => { setPanel(null); pokeControls(); } });
       }
       subtitleList.slice(0, 12).forEach((item) => {
         const key = item.code || item.language;

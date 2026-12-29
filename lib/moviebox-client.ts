@@ -140,7 +140,15 @@ async function webDetail(subjectId:string):Promise<MovieDetail>{
  * Notice" placeholder MP4, so direct/server playback must not be primary.
  * Playlist is validated (#EXTM3U + seg host) before it is offered.
  */
-async function beraHlsPlayback(input: { subjectId: string; season: number; episode: number }, allQualities = false): Promise<MoviePlayback> {
+async function beraHlsPlayback(input: { subjectId: string; detailPath?: string; season: number; episode: number }, allQualities = false): Promise<MoviePlayback> {
+  // Subtitles auto-fetch: Bera HLS carries no caption tracks, so resolve the
+  // provider caption list phone-direct in parallel (best-effort, capped).
+  // This is what lets streaming show languages and downloads save subtitle
+  // files automatically with the movie/episode.
+  const subtitlesPromise = Promise.race([
+    direct.playback(input.subjectId, input.detailPath ?? "", input.season, input.episode).then((p) => p.subtitles ?? []).catch(() => []),
+    new Promise<never>((_, rej) => setTimeout(() => rej(new Error("caption timeout")), 15000)),
+  ]).catch(() => [] as MoviePlayback["subtitles"]);
   const qualities = allQualities ? [360, 480, 720] : [480];
   const probe = async (quality: number) => {
     const path = `/api/movies/hls/${encodeURIComponent(input.subjectId)}?season=${input.season}&episode=${input.episode}&quality=${quality}`;
@@ -154,7 +162,7 @@ async function beraHlsPlayback(input: { subjectId: string; season: number; episo
   let streams = (await Promise.all(qualities.map((q) => probe(q).catch(() => null)))).filter(Boolean) as MoviePlayback["streams"];
   if (!streams.length && !allQualities) streams = (await Promise.all([360, 720].map((q) => probe(q).catch(() => null)))).filter(Boolean) as MoviePlayback["streams"];
   if (!streams.length) throw new Error("No HLS stream available.");
-  return { streams, subtitles: [] };
+  return { streams, subtitles: await subtitlesPromise };
 }
 
 export function fetchMoviePlayback(input: { subjectId: string; detailPath: string; season: number; episode: number }): Promise<MoviePlayback> {

@@ -544,3 +544,24 @@ export async function saveDownloadToDevice(id: string): Promise<"saved" | "alrea
 export function isNativeDownloadSupported(): boolean {
   return Platform.OS !== "web" && Boolean(FileSystem.documentDirectory);
 }
+
+/** Download subtitle files for an already-downloaded title and attach them. */
+export async function attachSubtitlesToDownload(id: string, subtitles: MovieSubtitle[]): Promise<DownloadRecord> {
+  const record = await getRecord(id);
+  if (!record) throw new Error("Download not found.");
+  const ordered = orderSubtitlesEnglishFirst(subtitles.filter((subtitle) => subtitle.url)).slice(0, 8);
+  if (!ordered.length) throw new Error("No subtitles are available for this title yet.");
+  await FileSystem.makeDirectoryAsync(DOWNLOAD_DIR, { intermediates: true }).catch(() => undefined);
+  const baseName = `${safeName(record.title)}${episodeLabel(record.season, record.episode)}-${safeName(record.quality)}`;
+  const subtitleUris: string[] = [];
+  for (const [index, subtitle] of ordered.entries()) {
+    const ext = subtitleExtension(subtitle.url);
+    const name = `${baseName}.${index}-${safeName(subtitle.code || subtitle.language) || `sub${index}`}${ext}`;
+    const req = parseStreamRequest(subtitle.url);
+    const result = await FileSystem.downloadAsync(req.url, `${DOWNLOAD_DIR}${name}`, { headers: { ...MEDIA_HEADERS, ...req.headers } });
+    subtitleUris.push(result.uri);
+  }
+  const updated: DownloadRecord = { ...record, subtitleUris, subtitleUrls: ordered.map((x) => x.url), subtitleTracks: ordered.map((x) => ({ code: x.code ?? "", language: x.language ?? "" })), includeExtras: true, updatedAt: now() };
+  await upsert(updated);
+  return updated;
+}
