@@ -1,11 +1,10 @@
 {
   "notes": [
-    "Downloads are much faster: HLS segments download 8 at a time.",
-    "Downloads and preparing continue in the background with a progress notification.",
-    "Subtitles download on separate workers so they never block episodes."
+    "Long-press downloads to select several and delete them together, including Preparing episodes.",
+    "Select all and bulk delete from the Downloads screen."
   ],
   "sportsStreamHost": "https://hsueuekaiwhhe.shop/",
-  "title": "Cinemax 1.3.38",
-  "url": "https://github.com/bera-tech-ai/cinemax-trial/releases/download/v1.3.38/app-release.apk",
-  "version": "1.3.38"
+  "title": "Cinemax 1.3.39",
+  "url": "https://github.com/bera-tech-ai/cinemax-trial/releases/download/v1.3.39/app-release.apk",
+  "version": "1.3.39"
 }
