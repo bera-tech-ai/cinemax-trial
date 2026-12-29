@@ -352,7 +352,10 @@ internal object PausableDownloadEngine {
     data class Failed(val reason: String) : Outcome()
   }
 
-  private const val MAX_WORKERS = 3
+  // Sequential episode queue: one video/episode at a time (segments inside
+  // it fetch 8-parallel for speed); when it finishes the next queued
+  // episode auto-starts in queue order. Subtitles use separate workers.
+  private const val MAX_WORKERS = 1
 
   private val progressById = ConcurrentHashMap<Long, Pair<String, Int>>()
 
