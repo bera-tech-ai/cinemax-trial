@@ -82,6 +82,33 @@ export async function listPendingQuickDownloads(): Promise<
   );
 }
 
+/** Remove preparing episodes from the queue (long-press multi-select delete).
+ *  Episodes already being resolved are cancelled: the processor re-checks
+ *  queue membership before starting each download, so a removed episode
+ *  never starts downloading after deletion. */
+export async function removePendingQuickDownloads(
+  entries: { jobId: string; episodeNumber: number }[],
+): Promise<number> {
+  if (!entries.length) return 0;
+  const jobs = await loadJobs();
+  const drop = new Set(entries.map((e) => `${e.jobId}:${e.episodeNumber}`));
+  let removed = 0;
+  for (const job of jobs) {
+    const before = job.episodes.length;
+    job.episodes = job.episodes.filter((ep) => !drop.has(`${job.id}:${ep.number}`));
+    removed += before - job.episodes.length;
+  }
+  jobsCache = jobs.filter((job) => job.episodes.length > 0);
+  await persistJobs();
+  return removed;
+}
+
+function isStillQueued(jobId: string, episodeNumber: number): boolean {
+  return (jobsCache ?? []).some(
+    (job) => job.id === jobId && job.episodes.some((ep) => ep.number === episodeNumber),
+  );
+}
+
 export async function pendingQuickDownloadCount(): Promise<number> {
   const jobs = await loadJobs();
   return jobs.reduce((total, job) => total + job.episodes.length, 0);
@@ -141,6 +168,7 @@ export function processQuickDownloadQueue(): Promise<void> {
       while (nextIndex < pending.length) {
         const { job, episode } = pending[nextIndex];
         nextIndex += 1;
+        if (!isStillQueued(job.id, episode.number)) continue; // deleted while queued
         let done = false;
         try {
           const playback = await fetchDownloadPlayback({
@@ -150,7 +178,9 @@ export function processQuickDownloadQueue(): Promise<void> {
             episode: episode.number,
           });
           const stream = playback.streams.find((item) => isDownloadableStream(item));
-          if (stream) {
+          if (!isStillQueued(job.id, episode.number)) {
+            done = true; // deleted while preparing: never start the download
+          } else if (stream) {
             await startEpisodeDownload({
               subjectId: job.subjectId,
               detailPath: job.detailPath,

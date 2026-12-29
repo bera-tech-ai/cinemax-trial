@@ -9,7 +9,7 @@ import { artworkChain } from "@/lib/artwork";
 import { isBackgroundDownloadSupported } from "@/modules/cinemax-background-download";
 import { attachSubtitlesToDownload, listDownloads, pauseDownload, removeDownload, retryDownload, resumeDownload, saveDownloadToDevice, type DownloadRecord } from "@/lib/downloads";
 import { fetchDownloadPlayback } from "@/lib/moviebox-client";
-import { listPendingQuickDownloads, processQuickDownloadQueue } from "@/lib/quick-download";
+import { listPendingQuickDownloads, processQuickDownloadQueue, removePendingQuickDownloads } from "@/lib/quick-download";
 
 function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
@@ -72,10 +72,71 @@ export default function DownloadsScreen() {
   const [confirmDeleteKey, setConfirmDeleteKey] = useState<string | null>(null);
   const [filter, setFilter] = useState<"all" | "movies" | "series">("all");
   const [pending, setPending] = useState<Awaited<ReturnType<typeof listPendingQuickDownloads>>>([]);
+  // Long-press multi-select: keys are `pending:<jobId>:<episode>` for
+  // preparing entries and `record:<id>` for download records.
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
+  const selecting = selected.size > 0;
 
   const refresh = useCallback(() => {
-    void listDownloads().then(setItems);
+    void Promise.all([listDownloads(), listPendingQuickDownloads()]).then(([next, nextPending]) => {
+      setItems(next);
+      setPending(nextPending);
+    });
   }, []);
+
+  const toggleSelected = (key: string) => {
+    setConfirmBulkDelete(false);
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key); else next.add(key);
+      return next;
+    });
+  };
+  const selectKeys = (keys: string[]) => {
+    setConfirmBulkDelete(false);
+    setSelected((prev) => new Set([...prev, ...keys]));
+  };
+  const clearSelection = () => { setSelected(new Set()); setConfirmBulkDelete(false); };
+
+  const deleteSelected = async () => {
+    const pendingEntries = [...selected]
+      .filter((key) => key.startsWith("pending:"))
+      .map((key) => { const [, jobId, ep] = key.split(":"); return { jobId, episodeNumber: Number(ep) }; });
+    const recordIds = [...selected].filter((key) => key.startsWith("record:")).map((key) => key.slice(7));
+    const count = pendingEntries.length + recordIds.length;
+    clearSelection();
+    await act(async () => {
+      if (pendingEntries.length) await removePendingQuickDownloads(pendingEntries);
+      for (const id of recordIds) await removeDownload(id);
+    }, `${count} download${count === 1 ? "" : "s"} deleted.`);
+  };
+
+  const renderCheckbox = (key: string) => selecting ? (
+    <View style={{ width: 26, height: 26, borderRadius: 13, alignItems: "center", justifyContent: "center", backgroundColor: selected.has(key) ? CINEMAX.red : CINEMAX.surfaceRaised, borderWidth: 1.5, borderColor: selected.has(key) ? CINEMAX.red : CINEMAX.muted }}>
+      {selected.has(key) ? <Icon name="check" size={16} color="#FFFFFF" /> : null}
+    </View>
+  ) : null;
+
+  const renderSelectionBar = () => selecting ? (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 10, marginTop: 14, padding: 12, borderRadius: 16, backgroundColor: CINEMAX.surface }}>
+      <Pressable onPress={clearSelection} hitSlop={8} style={{ width: 34, height: 34, borderRadius: 17, alignItems: "center", justifyContent: "center", backgroundColor: CINEMAX.surfaceRaised }}>
+        <Icon name="close" size={18} color={CINEMAX.white} />
+      </Pressable>
+      <Text style={{ color: CINEMAX.white, fontSize: 14, fontWeight: "900", flex: 1 }}>{selected.size} selected</Text>
+      <Pressable onPress={() => selectKeys([...pending.map((e) => `pending:${e.jobId}:${e.episode.number}`), ...items.map((i) => `record:${i.id}`)])} hitSlop={8} style={{ paddingHorizontal: 12, paddingVertical: 8, borderRadius: 14, backgroundColor: CINEMAX.surfaceRaised }}>
+        <Text style={{ color: CINEMAX.white, fontSize: 12, fontWeight: "800" }}>Select all</Text>
+      </Pressable>
+      <Pressable
+        onPress={() => { if (!confirmBulkDelete) { setConfirmBulkDelete(true); return; } void deleteSelected(); }}
+        hitSlop={8}
+        style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 14, backgroundColor: CINEMAX.red }}
+      >
+        <Icon name="delete-outline" size={15} color="#FFFFFF" />
+        <Text style={{ color: "#FFFFFF", fontSize: 12, fontWeight: "900" }}>{confirmBulkDelete ? `Tap again to delete ${selected.size}` : "Delete"}</Text>
+      </Pressable>
+    </View>
+  ) : null;
 
   useFocusEffect(useCallback(() => {
     let focused = true;
@@ -154,8 +215,10 @@ export default function DownloadsScreen() {
             : "Waiting for the previous transfer";
     const episodeName = item.episodeTitle?.trim() || (item.season > 0 ? `Episode ${item.episode}` : item.title);
 
+    const selectKey = `record:${item.id}`;
     return (
-      <View key={item.id} style={{ marginTop: 10, marginLeft: nested ? 0 : 0, padding: 12, borderRadius: 16, backgroundColor: nested ? CINEMAX.surfaceRaised : CINEMAX.surface, flexDirection: "row", gap: 12 }}>
+      <Pressable key={item.id} delayLongPress={350} onLongPress={() => selectKeys([selectKey])} onPress={() => { if (selecting) toggleSelected(selectKey); }} style={{ marginTop: 10, marginLeft: nested ? 0 : 0, padding: 12, borderRadius: 16, backgroundColor: selected.has(selectKey) ? CINEMAX.surfaceRaised : nested ? CINEMAX.surfaceRaised : CINEMAX.surface, borderWidth: selected.has(selectKey) ? 1.5 : 0, borderColor: CINEMAX.red, flexDirection: "row", gap: 12, alignItems: "center" }}>
+        {renderCheckbox(selectKey)}
         <Image source={{ uri: artworkChain(480, item.cover)[0] ?? item.cover }} style={{ width: 104, height: 59, borderRadius: 8, backgroundColor: CINEMAX.surfaceRaised }} resizeMode="cover" />
         <View style={{ flex: 1 }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
@@ -220,7 +283,7 @@ export default function DownloadsScreen() {
             </Pressable>
           </View>
         </View>
-      </View>
+      </Pressable>
     );
   };
 
@@ -234,7 +297,7 @@ export default function DownloadsScreen() {
     const confirming = confirmDeleteKey === group.key;
     return (
       <View key={group.key} style={{ marginTop: 12, borderRadius: 16, backgroundColor: CINEMAX.surface, overflow: "hidden" }}>
-        <Pressable onPress={() => setOpenFolderKey(group.key)} style={{ minHeight: 96, padding: 12, flexDirection: "row", alignItems: "center", gap: 12 }}>
+        <Pressable delayLongPress={350} onLongPress={() => selectKeys(group.records.map((r) => `record:${r.id}`))} onPress={() => { if (selecting) { const keys = group.records.map((r) => `record:${r.id}`); if (keys.every((k) => selected.has(k))) { setSelected((prev) => { const next = new Set(prev); keys.forEach((k) => next.delete(k)); return next; }); } else selectKeys(keys); } else setOpenFolderKey(group.key); }} style={{ minHeight: 96, padding: 12, flexDirection: "row", alignItems: "center", gap: 12 }}>
           <Image source={{ uri: artworkChain(480, group.cover)[0] ?? group.cover }} style={{ width: 104, height: 59, borderRadius: 8, backgroundColor: CINEMAX.surfaceRaised }} resizeMode="cover" />
           <View style={{ flex: 1 }}>
             <Text style={{ color: CINEMAX.white, fontSize: 15, fontWeight: "900" }} numberOfLines={1}>{group.title}</Text>
@@ -312,6 +375,7 @@ export default function DownloadsScreen() {
         </View>
         <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 30 }}>
           {actionMessage ? <Text accessibilityLiveRegion="polite" style={{ color: CINEMAX.muted, fontSize: 12, marginTop: 10 }}>{actionMessage}</Text> : null}
+          {renderSelectionBar()}
           {renderGroup(openGroup)}
         </ScrollView>
       </ScreenShell>
@@ -349,9 +413,11 @@ export default function DownloadsScreen() {
           ))}
         </View>
         {actionMessage ? <Text accessibilityLiveRegion="polite" style={{ color: CINEMAX.muted, fontSize: 12, marginTop: 10 }}>{actionMessage}</Text> : null}
+        {renderSelectionBar()}
+        {!selecting && (pending.length || items.length) ? <Text style={{ color: CINEMAX.muted, fontSize: 11, marginTop: 10 }}>Long-press a download to select several and delete them together.</Text> : null}
         {loading ? <SkeletonRows count={3} /> : null}
         {!loading && !items.length && !pending.length ? <EmptyState icon="download" title="No downloads yet" detail="Choose a movie or episode, select a quality, and save it here for offline viewing." /> : null}
-        {pending.length ? <><Text style={{ color: CINEMAX.muted, fontSize: 12, fontWeight: "900", letterSpacing: 0.8, marginTop: 24 }}>PREPARING</Text>{pending.map((entry) => (<View key={`${entry.jobId}-${entry.episode.number}`} style={{ marginTop: 10, padding: 12, borderRadius: 16, backgroundColor: CINEMAX.surface, flexDirection: "row", gap: 12 }}><Image source={{ uri: artworkChain(480, entry.cover)[0] ?? entry.cover }} style={{ width: 104, height: 59, borderRadius: 8, backgroundColor: CINEMAX.surfaceRaised }} resizeMode="cover" /><View style={{ flex: 1, justifyContent: "center" }}><Text style={{ color: CINEMAX.white, fontSize: 15, fontWeight: "800" }} numberOfLines={1}>{entry.episode.title || `Episode ${entry.episode.number}`}</Text><Text style={{ color: CINEMAX.muted, fontSize: 12, marginTop: 4 }}>{entry.title} · S{String(entry.season).padStart(2, "0")}E{String(entry.episode.number).padStart(2, "0")} · Preparing download…</Text></View></View>))}</> : null}
+        {pending.length ? <><Text style={{ color: CINEMAX.muted, fontSize: 12, fontWeight: "900", letterSpacing: 0.8, marginTop: 24 }}>PREPARING</Text>{pending.map((entry) => { const selectKey = `pending:${entry.jobId}:${entry.episode.number}`; return (<Pressable key={`${entry.jobId}-${entry.episode.number}`} delayLongPress={350} onLongPress={() => selectKeys([selectKey])} onPress={() => { if (selecting) toggleSelected(selectKey); }} style={{ marginTop: 10, padding: 12, borderRadius: 16, backgroundColor: selected.has(selectKey) ? CINEMAX.surfaceRaised : CINEMAX.surface, borderWidth: selected.has(selectKey) ? 1.5 : 0, borderColor: CINEMAX.red, flexDirection: "row", gap: 12, alignItems: "center" }}>{renderCheckbox(selectKey)}<Image source={{ uri: artworkChain(480, entry.cover)[0] ?? entry.cover }} style={{ width: 104, height: 59, borderRadius: 8, backgroundColor: CINEMAX.surfaceRaised }} resizeMode="cover" /><View style={{ flex: 1, justifyContent: "center" }}><Text style={{ color: CINEMAX.white, fontSize: 15, fontWeight: "800" }} numberOfLines={1}>{entry.episode.title || `Episode ${entry.episode.number}`}</Text><Text style={{ color: CINEMAX.muted, fontSize: 12, marginTop: 4 }}>{entry.title} · S{String(entry.season).padStart(2, "0")}E{String(entry.episode.number).padStart(2, "0")} · Preparing download…</Text></View>{!selecting ? (<Pressable onPress={() => void act(() => removePendingQuickDownloads([{ jobId: entry.jobId, episodeNumber: entry.episode.number }]), "Removed from preparing downloads.")} hitSlop={8} style={{ width: 30, height: 30, borderRadius: 15, alignItems: "center", justifyContent: "center", backgroundColor: CINEMAX.surfaceRaised }}><Icon name="delete-outline" size={16} color={CINEMAX.muted} /></Pressable>) : null}</Pressable>); })}</> : null}
         {groups.length ? <Text style={{ color: CINEMAX.muted, fontSize: 12, fontWeight: "900", letterSpacing: 0.8, marginTop: 24 }}>{filter === "series" ? "SERIES" : filter === "movies" ? "MOVIES" : "DOWNLOADED"}</Text> : null}
         {groups.filter((group) => filter === "all" || (filter === "series" ? group.series : !group.series)).map(renderGroup)}
       </ScrollView>
