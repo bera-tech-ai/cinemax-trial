@@ -2,6 +2,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import { isDownloadableStream, startEpisodeDownload } from "@/lib/downloads";
 import { fetchDownloadPlayback } from "@/lib/moviebox-client";
+import { setPreparingDownloads } from "@/modules/cinemax-background-download";
 
 // Persistent Quick Download queue. Selecting episodes only enqueues a job
 // here (saved to AsyncStorage first), so leaving the Details page, switching
@@ -11,7 +12,7 @@ import { fetchDownloadPlayback } from "@/lib/moviebox-client";
 // starts the moment its stream resolves — no waiting for the whole queue.
 
 const STORAGE_KEY = "cinemax.quick-download-queue.v1";
-const PREPARE_CONCURRENCY = 4;
+const PREPARE_CONCURRENCY = 6;
 const MAX_ATTEMPTS = 3;
 
 export type QuickDownloadEpisode = {
@@ -124,6 +125,10 @@ export async function enqueueQuickDownload(input: {
 export function processQuickDownloadQueue(): Promise<void> {
   if (processing) return processing;
   processing = (async () => {
+    // Keep the native foreground service (and thus this JS process) alive
+    // while episodes prepare, so backgrounding/closing the UI does not
+    // stall the queue in "Preparing download...".
+    await setPreparingDownloads(true).catch(() => undefined);
     const jobs = await loadJobs();
     // Flatten pending episodes in job/episode order; workers pull from the
     // front so the first selected episode prepares first.
@@ -186,6 +191,7 @@ export function processQuickDownloadQueue(): Promise<void> {
     .catch(() => undefined)
     .finally(() => {
       processing = null;
+      void setPreparingDownloads(false).catch(() => undefined);
     });
   return processing;
 }

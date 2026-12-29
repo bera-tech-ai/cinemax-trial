@@ -19,6 +19,7 @@ type NativeDownloadModule = {
   pauseDownload(id: number): Promise<void>;
   resumeDownload(id: number): Promise<void>;
   cancelDownload(id: number): Promise<void>;
+  setPreparingDownloads(active: boolean): Promise<void>;
 };
 
 let nativeModule: NativeDownloadModule | null | undefined;
@@ -74,4 +75,8 @@ export async function cancelBackgroundDownload(id: number): Promise<boolean> {
   if (!getNativeModule()) return false;
   await getNativeModule()!.cancelDownload(id);
   return true;
+}
+
+export async function setPreparingDownloads(active: boolean): Promise<void> {
+  await getNativeModule()?.setPreparingDownloads(active).catch(() => undefined);
 }

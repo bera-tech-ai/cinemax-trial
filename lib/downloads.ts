@@ -348,7 +348,7 @@ async function runNativeRecord(record: DownloadRecord, subtitleUrls: string[] = 
     // player can pick the English file instead of blindly taking index 0.
     const track = record.subtitleTracks?.[index];
     const languageToken = safeName(track?.code || track?.language || "");
-    await startBackgroundDownload({ url: subtitleRequest.url, filename: `${baseName}.${index}${languageToken ? `-${languageToken}` : ""}${extension}`, title: `${record.title} subtitles`, description: "Downloading subtitles for offline viewing", headers: { ...MEDIA_HEADERS, ...subtitleRequest.headers }, recordId: subtitleRecordId, notificationsEnabled: false });
+    await startBackgroundDownload({ url: subtitleRequest.url, filename: `${baseName}.${index}${languageToken ? `-${languageToken}` : ""}${extension}`, title: `${record.title} subtitles`, description: "Downloading subtitles for offline viewing", headers: { ...MEDIA_HEADERS, ...subtitleRequest.headers }, recordId: subtitleRecordId, notificationsEnabled: false, kind: "subtitle" });
     nativeSubtitleRecordIds.push(subtitleRecordId);
   }
   const active: DownloadRecord = { ...record, nativeDownloadId: started.id ?? undefined, nativeSubtitleDownloadIds: undefined, nativeSubtitleRecordIds: nativeSubtitleRecordIds.length ? nativeSubtitleRecordIds : undefined, status: started.id ? "downloading" : "queued", error: undefined, updatedAt: now() };

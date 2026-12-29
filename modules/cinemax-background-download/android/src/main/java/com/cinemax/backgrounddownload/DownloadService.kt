@@ -32,6 +32,9 @@ class DownloadService : Service() {
       startForeground(FOREGROUND_NOTIFICATION_ID, notification)
     } catch (_: Exception) {
     }
+    // After a sticky restart (process killed while downloading), put
+    // stranded "running" items back on the queue before starting workers.
+    try { PausableDownloadEngine.ensureRunning(this) } catch (_: Exception) { }
     if (!running) {
       running = true
       Thread {
@@ -48,7 +51,7 @@ class DownloadService : Service() {
         }
       }.start()
     }
-    return START_NOT_STICKY
+    return START_STICKY
   }
 
   fun showForeground(notification: Notification) {
