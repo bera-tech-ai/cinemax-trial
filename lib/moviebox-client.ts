@@ -140,7 +140,7 @@ async function webDetail(subjectId:string):Promise<MovieDetail>{
  * Notice" placeholder MP4, so direct/server playback must not be primary.
  * Playlist is validated (#EXTM3U + seg host) before it is offered.
  */
-async function beraHlsPlayback(input: { subjectId: string; detailPath?: string; season: number; episode: number }, allQualities = false): Promise<MoviePlayback> {
+async function beraHlsPlayback(input: { subjectId: string; detailPath?: string; season: number; episode: number }, allQualities = false, fastDownload = false): Promise<MoviePlayback> {
   // Subtitles auto-fetch: Bera HLS carries no caption tracks, so resolve the
   // provider caption list phone-direct in parallel (best-effort, capped).
   // This is what lets streaming show languages and downloads save subtitle
@@ -149,7 +149,11 @@ async function beraHlsPlayback(input: { subjectId: string; detailPath?: string; 
     direct.playback(input.subjectId, input.detailPath ?? "", input.season, input.episode).then((p) => p.subtitles ?? []).catch(() => []),
     new Promise<never>((_, rej) => setTimeout(() => rej(new Error("caption timeout")), 15000)),
   ]).catch(() => [] as MoviePlayback["subtitles"]);
-  const qualities = allQualities ? [360, 480, 720] : [480];
+  // Quick Download (fastDownload) probes only 360p first: probing all three
+  // qualities per episode tripled the preparing traffic on slow/paid data
+  // and delayed the actual transfer starting. 480/720 are only probed if
+  // 360p is unavailable. The quality-picker panel still gets all three.
+  const qualities = fastDownload ? [360] : allQualities ? [360, 480, 720] : [480];
   const probe = async (quality: number) => {
     const path = `/api/movies/hls/${encodeURIComponent(input.subjectId)}?season=${input.season}&episode=${input.episode}&quality=${quality}`;
     const url = `${CINEMAX_WEB}/api/stream?path=${encodeURIComponent(path)}`;
@@ -160,7 +164,7 @@ async function beraHlsPlayback(input: { subjectId: string; detailPath?: string; 
     return { id: `bera-hls-${quality}`, url, label: `${quality}p`, format: "HLS", resolution: quality, size: 0 };
   };
   let streams = (await Promise.all(qualities.map((q) => probe(q).catch(() => null)))).filter(Boolean) as MoviePlayback["streams"];
-  if (!streams.length && !allQualities) streams = (await Promise.all([360, 720].map((q) => probe(q).catch(() => null)))).filter(Boolean) as MoviePlayback["streams"];
+  if (!streams.length && !allQualities) streams = (await Promise.all((fastDownload ? [480, 720] : [360, 720]).map((q) => probe(q).catch(() => null)))).filter(Boolean) as MoviePlayback["streams"];
   if (!streams.length) throw new Error("No HLS stream available.");
   return { streams, subtitles: await subtitlesPromise };
 }
@@ -190,14 +194,14 @@ export function fetchMoviePlayback(input: { subjectId: string; detailPath: strin
  * test build, whose server IP differs from Manus). Resolving on the phone
  * signs the URL for the phone's own IP. Server is the fallback.
  */
-export function fetchDownloadPlayback(input: { subjectId: string; detailPath: string; season: number; episode: number }): Promise<MoviePlayback> {
+export function fetchDownloadPlayback(input: { subjectId: string; detailPath: string; season: number; episode: number }, options?: { fast?: boolean }): Promise<MoviePlayback> {
   const timeout = new Promise<never>((_, reject) => {
     setTimeout(() => reject(new Error("Preparing took too long — the provider is slow right now. Please try again.")), 35_000);
   });
   return Promise.race([
     (async () => {
       try {
-        return await beraHlsPlayback(input, true);
+        return await beraHlsPlayback(input, !options?.fast, Boolean(options?.fast));
       } catch { try {
         return await direct.playback(input.subjectId, input.detailPath, input.season, input.episode);
       } catch (directError) {

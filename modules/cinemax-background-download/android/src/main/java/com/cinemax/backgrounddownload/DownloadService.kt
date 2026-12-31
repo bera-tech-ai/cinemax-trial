@@ -39,7 +39,15 @@ class DownloadService : Service() {
       running = true
       Thread {
         try {
-          PausableDownloadEngine.runLoop(this)
+          // Re-run while work remains: an enqueue that landed while the
+          // previous loop was exiting saw `running == true`, so no new
+          // loop was started for it and the download sat pending until
+          // the user opened the Downloads tab. That race is why downloads
+          // appeared to only start on the download page and why the next
+          // episode sometimes never auto-started.
+          do {
+            PausableDownloadEngine.runLoop(this)
+          } while (PausableDownloadEngine.hasPendingWork(this))
         } catch (_: Exception) {
           // State is persisted per download; ensureRunning() reconciles on
           // the next app interaction if the loop ever dies unexpectedly.

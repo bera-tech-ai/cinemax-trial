@@ -57,6 +57,11 @@ class CinemaxBackgroundDownloadModule : Module() {
       Unit
     }
 
+    AsyncFunction("ensureDownloads") {
+      PausableDownloadEngine.ensureRunning(context)
+      Unit
+    }
+
     AsyncFunction("setPreparingDownloads") { active: Boolean ->
       PausableDownloadEngine.setPreparing(context, active)
       Unit

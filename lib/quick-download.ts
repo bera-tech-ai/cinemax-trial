@@ -8,11 +8,11 @@ import { setPreparingDownloads } from "@/modules/cinemax-background-download";
 // here (saved to AsyncStorage first), so leaving the Details page, switching
 // tabs, backgrounding or even restarting the app never cancels it: the
 // processor below is a module singleton, resumed from the root layout on
-// launch. Episodes prepare in parallel (4 at a time) and each download
-// starts the moment its stream resolves — no waiting for the whole queue.
+// launch and re-triggered on every enqueue. It drains the queue in episode
+// order, re-scanning until empty, so downloads start from any screen.
 
 const STORAGE_KEY = "cinemax.quick-download-queue.v1";
-const PREPARE_CONCURRENCY = 6;
+const RETRY_DELAY_MS = 3000;
 const MAX_ATTEMPTS = 3;
 
 export type QuickDownloadEpisode = {
@@ -148,27 +148,38 @@ export async function enqueueQuickDownload(input: {
   void processQuickDownloadQueue();
 }
 
-/** Safe to call repeatedly (root layout on launch, after enqueue). */
+/** Safe to call repeatedly (root layout on launch, after enqueue).
+ *
+ *  The processor is a drain loop, not a one-shot snapshot: it re-scans the
+ *  persisted queue after every pass, so episodes enqueued WHILE a pass is
+ *  already running (the old bug: enqueue returned the in-flight promise and
+ *  the new episodes sat in "Preparing" until the Downloads tab was opened
+ *  and re-triggered processing) are picked up immediately, from any screen.
+ *
+ *  Episodes prepare one at a time, strictly in job/episode order, and each
+ *  is handed to the native engine before the next prepares. That keeps the
+ *  native queue in episode order (auto-next is systematic: E1, then E2...)
+ *  instead of the old 6-parallel prepare, which enqueued episodes in
+ *  stream-resolution order and split a slow connection six ways.
+ *  A failed prepare does not block the rest: it is retried on the next
+ *  pass (up to MAX_ATTEMPTS) after the remaining episodes have had a turn.
+ */
 export function processQuickDownloadQueue(): Promise<void> {
   if (processing) return processing;
   processing = (async () => {
-    // Keep the native foreground service (and thus this JS process) alive
-    // while episodes prepare, so backgrounding/closing the UI does not
-    // stall the queue in "Preparing download...".
     await setPreparingDownloads(true).catch(() => undefined);
-    const jobs = await loadJobs();
-    // Flatten pending episodes in job/episode order; workers pull from the
-    // front so the first selected episode prepares first.
-    const pending: { job: QuickDownloadJob; episode: QuickDownloadEpisode }[] = [];
-    for (const job of jobs) {
-      for (const episode of job.episodes) pending.push({ job, episode });
-    }
-    let nextIndex = 0;
-    const worker = async () => {
-      while (nextIndex < pending.length) {
-        const { job, episode } = pending[nextIndex];
-        nextIndex += 1;
-        if (!isStillQueued(job.id, episode.number)) continue; // deleted while queued
+    for (;;) {
+      const jobs = await loadJobs();
+      const pending: { job: QuickDownloadJob; episode: QuickDownloadEpisode }[] = [];
+      for (const job of jobs) {
+        const episodes = [...job.episodes].sort((a, b) => a.number - b.number);
+        for (const episode of episodes) pending.push({ job, episode });
+      }
+      if (!pending.length) break;
+      let progressed = false;
+      let failedThisPass = false;
+      for (const { job, episode } of pending) {
+        if (!isStillQueued(job.id, episode.number)) continue;
         let done = false;
         try {
           const playback = await fetchDownloadPlayback({
@@ -176,10 +187,10 @@ export function processQuickDownloadQueue(): Promise<void> {
             detailPath: job.detailPath,
             season: job.season,
             episode: episode.number,
-          });
+          }, { fast: true });
           const stream = playback.streams.find((item) => isDownloadableStream(item));
           if (!isStillQueued(job.id, episode.number)) {
-            done = true; // deleted while preparing: never start the download
+            done = true;
           } else if (stream) {
             await startEpisodeDownload({
               subjectId: job.subjectId,
@@ -197,31 +208,38 @@ export function processQuickDownloadQueue(): Promise<void> {
             });
             done = true;
           } else {
-            episode.attempts = MAX_ATTEMPTS; // no MP4 exists; retrying won't help
+            episode.attempts = MAX_ATTEMPTS;
             done = true;
           }
         } catch {
+          failedThisPass = true;
           episode.attempts += 1;
           done = episode.attempts >= MAX_ATTEMPTS;
         }
         if (done) {
           job.episodes = job.episodes.filter((item) => item.number !== episode.number);
+          progressed = true;
         }
-        // Persist after every episode so a kill/background loses nothing:
-        // started episodes are already in the native download engine, and
-        // unstarted ones resume from this queue on next launch.
         jobsCache = (jobsCache ?? []).filter((item) => item.episodes.length > 0);
         await persistJobs();
       }
-    };
-    await Promise.all(
-      Array.from({ length: Math.min(PREPARE_CONCURRENCY, pending.length) }, () => worker()),
-    );
+      // Episodes that failed but still have attempts left get another pass
+      // after a short backoff; episodes enqueued during this pass are in
+      // the re-scan at the top of the loop either way.
+      const remaining = (jobsCache ?? []).some((job) => job.episodes.length > 0);
+      if (!remaining) break;
+      if (failedThisPass) await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
+    }
   })()
     .catch(() => undefined)
     .finally(() => {
       processing = null;
       void setPreparingDownloads(false).catch(() => undefined);
+      // An enqueue that landed in the tiny window between the final
+      // re-scan and here must not wait for the Downloads tab.
+      void loadJobs().then((jobs) => {
+        if (jobs.some((job) => job.episodes.length > 0)) void processQuickDownloadQueue();
+      }).catch(() => undefined);
     });
   return processing;
 }

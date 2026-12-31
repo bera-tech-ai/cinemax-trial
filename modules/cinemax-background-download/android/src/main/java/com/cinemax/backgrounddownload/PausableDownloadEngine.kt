@@ -91,7 +91,29 @@ internal object PausableDownloadEngine {
       val existingId = preferences.getLong(DownloadMetadata.recordIdKey(recordId), -1L)
       if (existingId > 0L) {
         val existingStatus = preferences.getString(DownloadMetadata.statusKey(existingId), null)
-        if (existingStatus == STATUS_PENDING || existingStatus == STATUS_RUNNING || existingStatus == STATUS_PAUSED) {
+        if (existingStatus == STATUS_RUNNING || existingStatus == STATUS_PAUSED) {
+          return existingId
+        }
+        if (existingStatus == STATUS_PENDING) {
+          // A pending record whose queue entry was lost (worker exited in
+          // the start/stop race) would otherwise sit forever: nothing ever
+          // re-started the service for it. Re-queue it if missing and
+          // always (re)start the service.
+          synchronized(this) {
+            val queue = readQueue(preferences)
+            var present = false
+            for (index in 0 until queue.length()) {
+              if (queue.optJSONObject(index)?.optLong("id", -1L) == existingId) present = true
+            }
+            if (!present) {
+              val url = preferences.getString(DownloadMetadata.urlKey(existingId), "") ?: ""
+              val filename = preferences.getString(DownloadMetadata.filenameKey(existingId), "cinemax-download.bin") ?: "cinemax-download.bin"
+              val title = preferences.getString(DownloadMetadata.titleKey(existingId), "Cinemax download") ?: "Cinemax download"
+              queue.put(JSONObject().put("id", existingId).put("url", url).put("filename", filename).put("title", title).put("recordId", recordId))
+              preferences.edit().putString(DownloadMetadata.QUEUE_ITEMS, queue.toString()).commit()
+            }
+          }
+          DownloadService.start(context)
           return existingId
         }
       }
@@ -317,7 +339,42 @@ internal object PausableDownloadEngine {
       }
       needsService = true
     }
+    // Orphaned pending downloads: status says pending but the queue entry
+    // is gone and no worker is alive (exit race / process death). Re-queue
+    // them in id order so auto-next resumes systematically on app launch,
+    // not only when the Downloads tab is opened.
+    if (!workerAlive) {
+      synchronized(this) {
+        val queue = readQueue(preferences)
+        val queuedIds = mutableSetOf<Long>()
+        for (index in 0 until queue.length()) queue.optJSONObject(index)?.optLong("id", -1L)?.let { queuedIds.add(it) }
+        val orphans = preferences.all.keys
+          .filter { it.startsWith("engine-status-") }
+          .mapNotNull { it.removePrefix("engine-status-").toLongOrNull() }
+          .filter { preferences.getString(DownloadMetadata.statusKey(it), null) == STATUS_PENDING && !queuedIds.contains(it) }
+          .sorted()
+        if (orphans.isNotEmpty()) {
+          for (orphanId in orphans) {
+            val url = preferences.getString(DownloadMetadata.urlKey(orphanId), "") ?: ""
+            if (url.isEmpty()) continue
+            val filename = preferences.getString(DownloadMetadata.filenameKey(orphanId), "cinemax-download.bin") ?: "cinemax-download.bin"
+            val title = preferences.getString(DownloadMetadata.titleKey(orphanId), "Cinemax download") ?: "Cinemax download"
+            queue.put(JSONObject().put("id", orphanId).put("url", url).put("filename", filename).put("title", title).put("recordId", ""))
+          }
+          preferences.edit().putString(DownloadMetadata.QUEUE_ITEMS, queue.toString()).commit()
+          needsService = true
+        }
+      }
+    }
     if (needsService) DownloadService.start(context)
+  }
+
+  /** True while queued work or JS preparing remains — the service thread
+   *  re-runs the loop instead of stopping if work landed in the exit race. */
+  fun hasPendingWork(context: Context): Boolean {
+    val preferences = preferences(context)
+    return preparingActive || readQueue(preferences).length() > 0 ||
+      activeIds(preferences).any { preferences.getString(DownloadMetadata.statusKey(it), null) == STATUS_RUNNING }
   }
 
   private fun clearState(context: Context, id: Long, keepMapping: Boolean) {
@@ -386,8 +443,12 @@ internal object PausableDownloadEngine {
     } finally {
       workerAlive = false
       progressById.clear()
-      service.clearForeground()
-      service.stopSelf()
+      // Only stop the service when truly drained; if work landed in the
+      // exit race the service thread re-runs this loop for it.
+      if (!hasPendingWork(context)) {
+        service.clearForeground()
+        service.stopSelf()
+      }
     }
   }
 
@@ -509,6 +570,7 @@ internal object PausableDownloadEngine {
     var refreshAttempts = 0
     var stalledRetries = 0
     var throttleRetries = 0
+    var networkRetries = 0
     var lastProgressBytes = -1L
     while (true) {
       if (cancelRequests.remove(id)) return Outcome.Cancelled
@@ -649,6 +711,14 @@ internal object PausableDownloadEngine {
       } catch (error: Exception) {
         if (cancelRequests.remove(id)) return Outcome.Cancelled
         if (pauseRequests.remove(id)) return Outcome.Paused
+        // A dropped connection on paid/unstable data must not kill the
+        // whole movie: keep the partial file and resume with Range after
+        // a short backoff, several times, before failing honestly.
+        networkRetries += 1
+        if (networkRetries <= 6) {
+          try { Thread.sleep(minOf(30_000L, 2_000L * networkRetries)) } catch (_: InterruptedException) { }
+          continue
+        }
         return Outcome.Failed(error.message ?: "Network error")
       } finally {
         activeCalls.remove(id)
@@ -814,74 +884,95 @@ internal object PausableDownloadEngine {
         }
       } catch (_: Exception) { false }
     }
-    if (!fetchPlaylist()) return Outcome.Failed("Could not load download playlist")
+    // Playlist fetch retries: one transient failure on slow data used to
+    // fail the whole movie before a single segment landed.
+    var playlistAttempts = 0
+    while (!fetchPlaylist()) {
+      playlistAttempts += 1
+      if (cancelRequests.contains(id)) return Outcome.Cancelled
+      if (pauseRequests.contains(id)) return Outcome.Paused
+      if (playlistAttempts >= 4) return Outcome.Failed("Could not load download playlist")
+      try { Thread.sleep(2_000L * playlistAttempts) } catch (_: InterruptedException) { }
+    }
     var index = preferences.getInt(DownloadMetadata.segIndexKey(id), 0)
     if (index > segments.size) index = 0
     if (index == 0 && file.exists()) file.delete()
-    // Parallel segment fetching: 8 segments at a time, written to the .ts
-    // file strictly in playlist order. Resume stays segment-index based:
-    // the persisted index only advances after a whole batch is on disk, so
-    // pause/kill mid-batch simply re-fetches that batch.
+    // Sliding-window segment fetching: up to 8 segments in flight, written
+    // to the .ts file strictly in playlist order as each next segment
+    // completes. The old batch-of-8 barrier made every batch wait for its
+    // slowest segment before fetching more, and one failed segment
+    // discarded the whole batch. Resume stays segment-index based: the
+    // persisted index only advances after that segment is on disk.
     val segmentPool = java.util.concurrent.Executors.newFixedThreadPool(8)
     val output = FileOutputStream(file, true)
     try {
+      val inFlight = ArrayDeque<Pair<Int, java.util.concurrent.Future<ByteArray>>>()
+      var nextToFetch = index
+      fun submitSegment(segmentIndex: Int): java.util.concurrent.Future<ByteArray> {
+        val url = segments[segmentIndex]
+        return segmentPool.submit<ByteArray> {
+          var lastError: Exception? = null
+          for (attempt in 1..5) {
+            try {
+              client.newCall(request(url)).execute().use { resp ->
+                if (resp.isSuccessful) {
+                  val bytes = resp.body?.bytes() ?: ByteArray(0)
+                  if (bytes.size < 100) throw java.io.IOException("tiny segment")
+                  return@submit bytes
+                }
+                if (resp.code == 403 || resp.code == 410) throw SegmentExpiredException(resp.code)
+                throw java.io.IOException("HTTP ${resp.code}")
+              }
+            } catch (e: SegmentExpiredException) {
+              throw e
+            } catch (e: Exception) {
+              lastError = e
+              if (attempt < 5) Thread.sleep(minOf(15_000L, 1_500L * attempt))
+            }
+          }
+          throw lastError ?: java.io.IOException("Segment download failed")
+        }
+      }
+      var expiredRetries = 0
       while (index < segments.size) {
         if (cancelRequests.contains(id)) return Outcome.Cancelled
         if (pauseRequests.contains(id)) return Outcome.Paused
-        val batchEnd = minOf(index + 8, segments.size)
-        var batch: List<ByteArray>? = null
-        var batchAttempt = 0
-        while (batch == null) {
-          batchAttempt += 1
-          val urls = segments.subList(index, batchEnd)
-          val futures = urls.map { url ->
-            segmentPool.submit<ByteArray> {
-              var lastError: Exception? = null
-              for (attempt in 1..3) {
-                try {
-                  client.newCall(request(url)).execute().use { resp ->
-                    if (resp.isSuccessful) {
-                      val bytes = resp.body?.bytes() ?: ByteArray(0)
-                      if (bytes.size < 100) throw java.io.IOException("tiny segment")
-                      return@submit bytes
-                    }
-                    if (resp.code == 403 || resp.code == 410) throw SegmentExpiredException(resp.code)
-                    throw java.io.IOException("HTTP ${resp.code}")
-                  }
-                } catch (e: SegmentExpiredException) {
-                  throw e
-                } catch (e: Exception) {
-                  lastError = e
-                  if (attempt < 3) Thread.sleep(1500L * attempt)
-                }
-              }
-              throw lastError ?: java.io.IOException("Segment download failed")
-            }
-          }
-          try {
-            batch = futures.map { it.get() }
-          } catch (e: java.util.concurrent.ExecutionException) {
-            futures.forEach { it.cancel(true) }
-            if (cancelRequests.contains(id)) return Outcome.Cancelled
-            if (pauseRequests.contains(id)) return Outcome.Paused
-            val cause = e.cause
-            if (cause is SegmentExpiredException) {
-              // Signed segment URLs expired: re-mint playlist, retry batch.
-              if (batchAttempt > 2 || !fetchPlaylist()) return Outcome.Failed("Download link expired (HTTP ${cause.code})")
-            } else {
-              if (batchAttempt >= 2) return Outcome.Failed(cause?.message ?: "Segment download failed")
-              Thread.sleep(2000L)
-            }
-          }
+        while (inFlight.size < 8 && nextToFetch < segments.size) {
+          inFlight.addLast(nextToFetch to submitSegment(nextToFetch))
+          nextToFetch += 1
         }
-        for (bytes in batch!!) output.write(bytes)
+        val (segmentIndex, future) = inFlight.removeFirst()
+        val bytes: ByteArray = try {
+          future.get()
+        } catch (e: java.util.concurrent.ExecutionException) {
+          if (cancelRequests.contains(id)) return Outcome.Cancelled
+          if (pauseRequests.contains(id)) return Outcome.Paused
+          val cause = e.cause
+          if (cause is SegmentExpiredException) {
+            // Signed segment URLs expired: re-mint the playlist and
+            // refetch from this segment. In-flight segments hold stale
+            // URLs too, so drop them; already-written segments stay.
+            expiredRetries += 1
+            if (expiredRetries > 4 || !fetchPlaylist()) return Outcome.Failed("Download link expired (HTTP ${cause.code})")
+            inFlight.forEach { it.second.cancel(true) }
+            inFlight.clear()
+            nextToFetch = segmentIndex
+            continue
+          }
+          return Outcome.Failed(cause?.message ?: "Segment download failed")
+        }
+        output.write(bytes)
         output.flush()
-        index = batchEnd
+        index = segmentIndex + 1
         preferences.edit().putInt(DownloadMetadata.segIndexKey(id), index).commit()
         val totalEst = if (index > 0) file.length() * segments.size / index else 0L
         if (totalEst > 0) preferences.edit().putLong(DownloadMetadata.totalKey(id), totalEst).commit()
         onProgress(file.length(), totalEst)
-        if (System.currentTimeMillis() - playlistFetchedAt > 25 * 60_000L && index < segments.size) fetchPlaylist()
+        if (System.currentTimeMillis() - playlistFetchedAt > 25 * 60_000L && index < segments.size) {
+          // Proactively re-mint before signed URLs die; in-flight fetches
+          // keep their (still valid) URLs, new submits use fresh ones.
+          fetchPlaylist()
+        }
       }
     } finally {
       segmentPool.shutdownNow()
