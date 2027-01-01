@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const storage = new Map<string, string>();
 const started: number[] = [];
 let playbackImpl: (episode: number) => Promise<unknown>;
+let online = true;
 
 vi.mock("@react-native-async-storage/async-storage", () => ({
   default: {
@@ -18,6 +19,10 @@ vi.mock("@/lib/downloads", () => ({
 
 vi.mock("@/lib/moviebox-client", () => ({
   fetchDownloadPlayback: async (input: { episode: number }) => playbackImpl(input.episode),
+}));
+
+vi.mock("expo-network", () => ({
+  getNetworkStateAsync: async () => ({ isConnected: online, isInternetReachable: online }),
 }));
 
 vi.mock("@/modules/cinemax-background-download", () => ({
@@ -48,6 +53,7 @@ describe("quick download queue processor", () => {
     storage.clear();
     started.length = 0;
     playbackImpl = okPlayback;
+    online = true;
   });
 
   it("starts downloads on enqueue, in episode order (auto-next order)", async () => {
@@ -77,24 +83,38 @@ describe("quick download queue processor", () => {
     expect(await queue.pendingQuickDownloadCount()).toBe(0);
   });
 
-  it("retries a failed prepare on a later pass instead of stranding it", async () => {
+  it("pauses preparing while offline and resumes on reconnect without dropping episodes", async () => {
     vi.useFakeTimers();
     try {
       const queue = await freshQueue();
-      let calls = 0;
-      playbackImpl = async () => {
-        calls += 1;
-        if (calls === 1) throw new Error("provider slow");
-        return okPlayback();
-      };
-      await queue.enqueueQuickDownload(job([1]));
+      online = false;
+      await queue.enqueueQuickDownload(job([1, 2, 3, 4]));
       const processing = queue.processQuickDownloadQueue();
+      await vi.advanceTimersByTimeAsync(60_000);
+      // Still queued, nothing started, nothing dropped while offline.
+      expect(started).toEqual([]);
+      expect(await queue.pendingQuickDownloadCount()).toBe(4);
+      online = true;
       await vi.advanceTimersByTimeAsync(10_000);
       await processing;
-      expect(started).toEqual([1]);
+      expect(started).toEqual([1, 2, 3, 4]);
       expect(await queue.pendingQuickDownloadCount()).toBe(0);
     } finally {
       vi.useRealTimers();
     }
   });
+
+  it("retries a failed prepare on a later pass instead of stranding it", async () => {
+    const queue = await freshQueue();
+    let calls = 0;
+    playbackImpl = async () => {
+      calls += 1;
+      if (calls === 1) throw new Error("provider slow");
+      return okPlayback();
+    };
+    await queue.enqueueQuickDownload(job([1]));
+    await queue.processQuickDownloadQueue();
+    expect(started).toEqual([1]);
+    expect(await queue.pendingQuickDownloadCount()).toBe(0);
+  }, 15_000);
 });

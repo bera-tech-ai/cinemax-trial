@@ -13,13 +13,16 @@ import { setPreparingDownloads } from "@/modules/cinemax-background-download";
 
 const STORAGE_KEY = "cinemax.quick-download-queue.v1";
 const RETRY_DELAY_MS = 3000;
-const MAX_ATTEMPTS = 3;
+const MAX_ATTEMPTS = 10;
+const START_TIMEOUT_MS = 45_000;
+const OFFLINE_POLL_MS = 5_000;
 
 export type QuickDownloadEpisode = {
   number: number;
   title: string;
   image: string;
   attempts: number;
+  lastError?: string;
 };
 
 export type QuickDownloadJob = {
@@ -40,6 +43,23 @@ const listeners = new Set<() => void>();
 
 function notify() {
   for (const listener of listeners) listener();
+}
+
+async function isOnline(): Promise<boolean> {
+  try {
+    const Network = await import("expo-network");
+    const state = await Network.getNetworkStateAsync();
+    return state.isConnected !== false && state.isInternetReachable !== false;
+  } catch {
+    return true;
+  }
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
+  return Promise.race([
+    promise,
+    new Promise<never>((_, reject) => setTimeout(() => reject(new Error(message)), ms)),
+  ]);
 }
 
 export function subscribeQuickDownloadQueue(listener: () => void): () => void {
@@ -180,6 +200,17 @@ export function processQuickDownloadQueue(): Promise<void> {
       let failedThisPass = false;
       for (const { job, episode } of pending) {
         if (!isStillQueued(job.id, episode.number)) continue;
+        // Data finished / no internet: PAUSE preparing here instead of
+        // burning attempts and silently dropping episodes (Tokyo Ghoul
+        // stuck at Preparing after Safaricom data ended). Poll until the
+        // connection returns, then continue automatically in order.
+        while (!(await isOnline())) {
+          if (!isStillQueued(job.id, episode.number)) break;
+          episode.lastError = "Waiting for internet — will continue automatically";
+          await persistJobs();
+          await new Promise((resolve) => setTimeout(resolve, OFFLINE_POLL_MS));
+        }
+        if (!isStillQueued(job.id, episode.number)) continue;
         let done = false;
         try {
           const playback = await fetchDownloadPlayback({
@@ -192,7 +223,7 @@ export function processQuickDownloadQueue(): Promise<void> {
           if (!isStillQueued(job.id, episode.number)) {
             done = true;
           } else if (stream) {
-            await startEpisodeDownload({
+            await withTimeout(startEpisodeDownload({
               subjectId: job.subjectId,
               detailPath: job.detailPath,
               title: job.title,
@@ -205,15 +236,18 @@ export function processQuickDownloadQueue(): Promise<void> {
               url: stream.url,
               subtitles: playback.subtitles,
               includeExtras: true,
-            });
+            }), START_TIMEOUT_MS, "Starting the download took too long — retrying");
             done = true;
           } else {
             episode.attempts = MAX_ATTEMPTS;
             done = true;
           }
-        } catch {
+        } catch (error) {
           failedThisPass = true;
-          episode.attempts += 1;
+          episode.lastError = error instanceof Error ? error.message : "Preparing failed — retrying";
+          // Offline failures never count toward the cap: the episode
+          // stays queued and resumes when internet returns.
+          if (await isOnline()) episode.attempts += 1;
           done = episode.attempts >= MAX_ATTEMPTS;
         }
         if (done) {

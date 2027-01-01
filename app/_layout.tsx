@@ -58,6 +58,17 @@ export default function RootLayout() {
     // app launch, not only when the Downloads tab is opened.
     void processQuickDownloadQueue();
     void ensureBackgroundDownloads();
+    // Internet returns (data bought / Wi-Fi back): resume preparing
+    // queue and revive native downloads that failed while offline.
+    let networkSub: { remove: () => void } | undefined;
+    void import("expo-network").then((Network) => {
+      networkSub = Network.addNetworkStateListener((state) => {
+        if (state.isConnected && state.isInternetReachable !== false) {
+          void processQuickDownloadQueue();
+          void ensureBackgroundDownloads();
+        }
+      });
+    }).catch(() => undefined);
     void configureNotifications();
     // OneSignal push (guest device registration, no account). Notification
     // taps carrying a cinemax:// deep link route into the app.

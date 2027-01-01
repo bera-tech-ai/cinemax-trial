@@ -6,6 +6,8 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -61,6 +63,25 @@ internal object PausableDownloadEngine {
     preparingActive = active
     if (active) DownloadService.start(context)
   }
+  fun isOnline(context: Context): Boolean {
+    return try {
+      val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+      val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+      caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    } catch (_: Exception) { true }
+  }
+
+  /** Data finished mid-download: wait (pause/cancel still honoured)
+   *  instead of failing the episode permanently. Resumes by itself
+   *  when internet returns. */
+  fun waitForInternet(context: Context, id: Long): Boolean {
+    while (!isOnline(context)) {
+      if (cancelRequests.contains(id) || pauseRequests.contains(id)) return false
+      try { Thread.sleep(5_000L) } catch (_: InterruptedException) { return false }
+    }
+    return true
+  }
+
   private val pauseRequests = ConcurrentHashMap.newKeySet<Long>()
   private val cancelRequests = ConcurrentHashMap.newKeySet<Long>()
   private val activeCalls = ConcurrentHashMap<Long, Call>()
@@ -311,8 +332,35 @@ internal object PausableDownloadEngine {
   /** If the process died mid-transfer, the persisted status still says
    *  "running" but no worker exists — put those items back on the queue. */
   fun ensureRunning(context: Context) {
-    if (workerAlive) return
     val preferences = preferences(context)
+    // Reconnect / app launch: revive downloads that failed only because
+    // data ended (segment/playlist/network), preserving segment index.
+    synchronized(this) {
+      val queue = readQueue(preferences)
+      val queuedIds = mutableSetOf<Long>()
+      for (index in 0 until queue.length()) queue.optJSONObject(index)?.optLong("id", -1L)?.let { queuedIds.add(it) }
+      var revived = false
+      val edit = preferences.edit()
+      for (key in preferences.all.keys.filter { it.startsWith("engine-status-") }) {
+        val fid = key.removePrefix("engine-status-").toLongOrNull() ?: continue
+        if (preferences.getString(DownloadMetadata.statusKey(fid), null) != STATUS_FAILED) continue
+        val reason = (preferences.getString(DownloadMetadata.reasonKey(fid), "") ?: "").lowercase()
+        val networkish = listOf("segment", "playlist", "network", "unable to resolve", "timeout", "connection", "no data").any { reason.contains(it) }
+        if (!networkish || queuedIds.contains(fid)) continue
+        val url = preferences.getString(DownloadMetadata.urlKey(fid), "") ?: ""
+        if (url.isEmpty()) continue
+        val filename = preferences.getString(DownloadMetadata.filenameKey(fid), "cinemax-download.bin") ?: "cinemax-download.bin"
+        val title = preferences.getString(DownloadMetadata.titleKey(fid), "Cinemax download") ?: "Cinemax download"
+        queue.put(JSONObject().put("id", fid).put("url", url).put("filename", filename).put("title", title).put("recordId", ""))
+        edit.putString(DownloadMetadata.statusKey(fid), STATUS_PENDING).remove(DownloadMetadata.reasonKey(fid))
+        revived = true
+      }
+      if (revived) {
+        edit.putString(DownloadMetadata.QUEUE_ITEMS, queue.toString()).commit()
+        DownloadService.start(context)
+      }
+    }
+    if (workerAlive) return
     var needsService = readQueue(preferences).length() > 0 || preparingActive
     val stranded = activeIds(preferences).filter { preferences.getString(DownloadMetadata.statusKey(it), null) == STATUS_RUNNING }
     if (stranded.isNotEmpty()) {
@@ -496,7 +544,7 @@ internal object PausableDownloadEngine {
       progressById[id] = Pair(title, -1)
       updateForeground(service)
       val outcome = transfer(context, id, title) { downloaded, total ->
-        val percent = if (total > 0L) ((downloaded * 100) / total).toInt().coerceIn(0, 100) else -1
+        val percent = if (total > 0L) ((downloaded * 100) / total).toInt().coerceIn(0, 99) else -1
         progressById[id] = Pair(title, percent)
         updateForeground(service)
       }
@@ -532,7 +580,18 @@ internal object PausableDownloadEngine {
   private fun updateForeground(service: DownloadService) {
     val context: Context = service
     val entries = progressById.values.toList()
-    if (entries.isEmpty()) return
+    if (entries.isEmpty()) {
+      // Never leave a stale "Downloading 100%" foreground notification:
+      // replace it with the preparing/idle state once transfers finish.
+      val idle = NotificationCompat.Builder(context, CHANNEL_ID)
+        .setSmallIcon(android.R.drawable.stat_sys_download)
+        .setContentTitle("Cinemax downloads")
+        .setContentText(if (preparingActive) "Preparing downloads…" else "Downloads up to date")
+        .setOnlyAlertOnce(true).setOngoing(true)
+        .setPriority(NotificationCompat.PRIORITY_LOW).build()
+      service.showForeground(idle)
+      return
+    }
     val first = entries[0]
     val notification = if (entries.size == 1) {
       buildProgressNotification(context, first.first, if (first.second >= 0) first.second.toLong() else 0L, if (first.second >= 0) 100L else 0L)
@@ -714,6 +773,12 @@ internal object PausableDownloadEngine {
         // A dropped connection on paid/unstable data must not kill the
         // whole movie: keep the partial file and resume with Range after
         // a short backoff, several times, before failing honestly.
+        if (!isOnline(context)) {
+          if (!waitForInternet(context, id)) {
+            return if (cancelRequests.contains(id)) Outcome.Cancelled else Outcome.Paused
+          }
+          continue
+        }
         networkRetries += 1
         if (networkRetries <= 6) {
           try { Thread.sleep(minOf(30_000L, 2_000L * networkRetries)) } catch (_: InterruptedException) { }
@@ -888,6 +953,12 @@ internal object PausableDownloadEngine {
     // fail the whole movie before a single segment landed.
     var playlistAttempts = 0
     while (!fetchPlaylist()) {
+      if (!isOnline(context)) {
+        if (!waitForInternet(context, id)) {
+          return if (cancelRequests.contains(id)) Outcome.Cancelled else Outcome.Paused
+        }
+        continue
+      }
       playlistAttempts += 1
       if (cancelRequests.contains(id)) return Outcome.Cancelled
       if (pauseRequests.contains(id)) return Outcome.Paused
@@ -912,7 +983,9 @@ internal object PausableDownloadEngine {
         val url = segments[segmentIndex]
         return segmentPool.submit<ByteArray> {
           var lastError: Exception? = null
-          for (attempt in 1..5) {
+          var attempt = 0
+          while (attempt < 5) {
+            attempt += 1
             try {
               client.newCall(request(url)).execute().use { resp ->
                 if (resp.isSuccessful) {
@@ -927,7 +1000,15 @@ internal object PausableDownloadEngine {
               throw e
             } catch (e: Exception) {
               lastError = e
-              if (attempt < 5) Thread.sleep(minOf(15_000L, 1_500L * attempt))
+              // Offline must not consume the 5 retries and kill the
+              // episode: wait for internet, then retry same segment.
+              if (!isOnline(context)) {
+                attempt -= 1 // offline wait does not consume a retry
+                var waited = 0
+                while (!isOnline(context) && waited < 720) {
+                  Thread.sleep(5_000L); waited += 1
+                }
+              } else if (attempt < 5) Thread.sleep(minOf(15_000L, 1_500L * attempt))
             }
           }
           throw lastError ?: java.io.IOException("Segment download failed")
